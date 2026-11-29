@@ -66,9 +66,11 @@ Road mode estimates driving distance and duration for up to 20 distinct addresse
 
 1. Generate a plan, then open **Live Tracking** for the same date.
 2. Enter the next stop’s completion time and click **Mark next stop delivered**. The order becomes **Delivered** on the Orders screen.
-3. Report a delay and compare the remaining ETAs and the unassigned list. Each update saves a new plan version that preserves completed stops and their recorded times.
+3. Report a delay. The planner can reorder pending stops and move them between vehicles to fit delivery windows, vehicle capacity and driver shifts.
+4. To include a new order, an edit or a cancellation, select the date in Route Planner and click **Replan remaining stops**. Replan both dates if an order moves to a different day.
+5. Open Optimization History to compare revised ETAs, vehicle assignments and unassigned orders with the preceding plan.
 
-Replanning uses the depot or the last completed stop as the driver’s location. It adds delays to the last recorded time or the shift start. Pending deliveries stay on their original vehicle in the same relative order. Stops that can no longer fit go to the unassigned list.
+Completed stops keep their vehicle, order and completion time. The planner starts each vehicle at its last completed stop or at the depot and counts delivered weight against the original route capacity. A delay uses the saved travel estimates and advances the affected vehicle’s available time. Use **Replan remaining stops** to refresh travel estimates for new or changed addresses. Dispatchers coordinate parcel transfers when work moves between vehicles.
 
 ## Customer status
 

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react"
 import {
   createDriver,
   createOrder,
+  changeOrder,
   createTrackingLink,
   createVehicle,
   generatePlan,
@@ -12,6 +13,7 @@ import {
   listOrders,
   listPlans,
   recordDeliveryEvent,
+  replanRemaining,
   type DeliveryUpdate,
   type CustomerTrackingStatus,
   type DriverDraft,
@@ -451,6 +453,11 @@ function PlannerPage({ date, setDate }: {
   const [loading, setLoading] = useState(Boolean(date))
   const [optimizing, setOptimizing] = useState(false)
   const [error, setError] = useState("")
+  const inProgress = Boolean(plan?.event || plan?.routes.some((route) => route.readyAt || route.stops.some((stop) => stop.completedAt)))
+  const settingsChanged = plan && !inProgress && (
+    (plan.travelMode !== undefined && plan.travelMode !== travelMode) ||
+    (plan.method.startsWith("GNN") ? "graph" : "greedy") !== strategy
+  )
   const route = plan?.routes.find((item) => item.vehicleId === selected) ?? plan?.routes[0]
 
   useEffect(() => {
@@ -484,7 +491,7 @@ function PlannerPage({ date, setDate }: {
     setOptimizing(true)
     setError("")
     try {
-      setPlan(await generatePlan(date, strategy, travelMode))
+      setPlan(plan && !settingsChanged ? await replanRemaining(date, plan.id) : await generatePlan(date, strategy, travelMode))
       setSelected("")
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not generate a route plan.")
@@ -511,7 +518,7 @@ function PlannerPage({ date, setDate }: {
               />
             </label>
             <select aria-label="Travel estimates" className="select"
-              disabled={loading || optimizing || Boolean(plan?.event)}
+              disabled={loading || optimizing || inProgress}
               onChange={(event) => setTravelMode(event.target.value === "road" ? "road" : "coordinates")}
               value={travelMode}>
               <option value="coordinates">Coordinate estimates</option>
@@ -520,16 +527,16 @@ function PlannerPage({ date, setDate }: {
             <select
               aria-label="Planning method"
               className="select"
-              disabled={loading || optimizing || Boolean(plan?.event)}
+              disabled={loading || optimizing || inProgress}
               onChange={(event) => setStrategy(event.target.value === "graph" ? "graph" : "greedy")}
               value={strategy}
             >
               <option value="greedy">Greedy insertion</option>
               <option value="graph">GNN-assisted insertion</option>
             </select>
-            <Button disabled={!date || loading || optimizing || Boolean(plan?.event)} onClick={optimize} variant="primary">
+            <Button disabled={!date || loading || optimizing} onClick={optimize} variant="primary">
               <Icon name="spark" size={16} />
-              {optimizing ? "Optimizing…" : "Optimize Routes"}
+              {optimizing ? "Optimizing…" : plan && !settingsChanged ? "Replan remaining stops" : "Optimize Routes"}
             </Button>
           </>
         }
@@ -541,7 +548,7 @@ function PlannerPage({ date, setDate }: {
         {plan && <strong>Saved plan #{plan.id} · {plan.travelSource}</strong>}
       </div>
       {plan?.travelMode === "road" && <RoadAttribution />}
-      {plan?.event && <p>This plan is in progress. Use Live Tracking to update the remaining stops.</p>}
+      {plan && <p>Replan after adding, editing, or cancelling an order. Completed stops stay in place.</p>}
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Loading saved plan…</p>}
       {optimizing && <p role="status">Calculating travel times and checking route constraints…</p>}
@@ -665,7 +672,23 @@ function DataTable({
   )
 }
 
-function OrderDrawer({ order, onClose }: { order: Order, onClose: () => void }) {
+function OrderDrawer({ order, onClose, onEdit, onCancel }: {
+  order: Order, onClose: () => void, onEdit: () => void, onCancel: () => Promise<void>
+}) {
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState("")
+  const cancel = async () => {
+    if (!window.confirm(`Cancel delivery ${order.id}?`)) return
+    setCancelling(true)
+    setCancelError("")
+    try {
+      await onCancel()
+    } catch (failure) {
+      setCancelError(failure instanceof Error ? failure.message : "Could not cancel the order.")
+    } finally {
+      setCancelling(false)
+    }
+  }
   const [link, setLink] = useState("")
   const [linkError, setLinkError] = useState("")
   const [creating, setCreating] = useState(false)
@@ -702,6 +725,13 @@ function OrderDrawer({ order, onClose }: { order: Order, onClose: () => void }) 
         <Detail label="Assigned driver" value={order.driver} />
         <Detail label="Delivery date" value={order.date} />
       </DetailSection>
+      {["Scheduled", "Unassigned", "Exception"].includes(order.status) && (
+        <DetailSection title="Manage order">
+          <Button disabled={cancelling} onClick={onEdit}>Edit order</Button>
+          <Button disabled={cancelling} onClick={cancel}>{cancelling ? "Cancelling…" : "Cancel delivery"}</Button>
+          {cancelError && <p role="alert">{cancelError}</p>}
+        </DetailSection>
+      )}
       <DetailSection title="Customer tracking">
         <Button onClick={share} disabled={creating}>{creating ? "Creating…" : "Get tracking link"}</Button>
         {link && <a href={link} target="_blank" rel="noreferrer">Open or copy customer tracking link</a>}
@@ -734,12 +764,14 @@ function DetailSection({
   )
 }
 
-function NewOrderModal({
+function OrderModal({
   date,
+  order,
   onClose,
   onSave,
 }: {
   date: string
+  order?: Order
   onClose: () => void
   onSave: (draft: OrderDraft) => Promise<void>
 }) {
@@ -772,14 +804,15 @@ function NewOrderModal({
   return (
     <Modal
       onClose={() => { if (!saving) onClose() }}
-      subtitle="Add a delivery and its planning requirements."
-      title="New order"
+      subtitle={order ? "Update the delivery requirements." : "Add a delivery and its planning requirements."}
+      title={order ? "Edit order" : "New order"}
     >
       <form className="form" onSubmit={submit}>
         <div className="form-grid">
           <label>
             <span>Customer name *</span>
             <input
+              defaultValue={order?.customer}
               maxLength={120}
               name="customer"
               placeholder="e.g. Northfield Cafe"
@@ -788,11 +821,12 @@ function NewOrderModal({
           </label>
           <label>
             <span>Order ID</span>
-            <input disabled value="Generated on save" />
+            <input disabled value={order?.id ?? "Generated on save"} />
           </label>
           <label className="span-2">
             <span>Delivery address *</span>
             <input
+              defaultValue={order?.address}
               maxLength={300}
               name="address"
               placeholder="Street, area, city"
@@ -801,15 +835,15 @@ function NewOrderModal({
           </label>
           <label className="span-2">
             <span>Longitude, latitude (for coordinate planning)</span>
-            <input name="coordinates" />
+            <input defaultValue={order?.coordinates ?? ""} name="coordinates" />
           </label>
           <label>
             <span>Delivery date</span>
-            <input defaultValue={date} name="date" required type="date" />
+            <input defaultValue={order?.date ?? date} name="date" required type="date" />
           </label>
           <label>
             <span>Priority</span>
-            <select name="priority">
+            <select defaultValue={order?.priority} name="priority">
               <option>Standard</option>
               <option>High</option>
               <option>Low</option>
@@ -817,30 +851,30 @@ function NewOrderModal({
           </label>
           <label>
             <span>Window starts</span>
-            <input defaultValue="13:00" name="windowStart" required type="time" />
+            <input defaultValue={order?.windowStart ?? "13:00"} name="windowStart" required type="time" />
           </label>
           <label>
             <span>Window ends</span>
-            <input defaultValue="14:00" name="windowEnd" required type="time" />
+            <input defaultValue={order?.windowEnd ?? "14:00"} name="windowEnd" required type="time" />
           </label>
           <label>
             <span>Parcel count</span>
-            <input defaultValue="1" min="1" name="parcelCount" required type="number" />
+            <input defaultValue={order?.parcelCount ?? 1} min="1" name="parcelCount" required type="number" />
           </label>
           <label>
             <span>Total weight (kg)</span>
-            <input min="0.01" name="loadValue" required step="0.01" type="number" />
+            <input defaultValue={order?.loadValue} min="0.01" name="loadValue" required step="0.01" type="number" />
           </label>
           <label>
             <span>Service time</span>
-            <input defaultValue="10" max="1440" min="1" name="serviceMinutes" required type="number" />
+            <input defaultValue={order?.serviceMinutes ?? 10} max="1440" min="1" name="serviceMinutes" required type="number" />
           </label>
         </div>
         {error && <p role="alert">{error}</p>}
         <div className="modal-actions">
           <Button disabled={saving} onClick={onClose}>Cancel</Button>
           <Button disabled={saving} type="submit" variant="primary">
-            {saving ? "Saving…" : "Create order"}
+            {saving ? "Saving…" : order ? "Save changes" : "Create order"}
           </Button>
         </div>
       </form>
@@ -871,7 +905,8 @@ function OrdersPage({
   const [filterDate, setFilterDate] = useState("")
   const [selected, setSelected] = useState<Order | null>(null)
   const [newOpen, setNewOpen] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [editing, setEditing] = useState<Order | null>(null)
+  const [saved, setSaved] = useState("")
   const filtered = orders.filter(
     (o) =>
       `${o.id} ${o.customer} ${o.address}`
@@ -889,8 +924,15 @@ function OrdersPage({
     setPriority("All priorities")
     setFilterDate("")
     setNewOpen(false)
-    setSaved(true)
-    window.setTimeout(() => setSaved(false), 2200)
+    setSaved("Order added. Replan any saved routes for this date to include it.")
+  }
+  const update = async (order: Order, changes: OrderDraft | { cancel: true }) => {
+    const updated = await changeOrder(order.id, changes)
+    setOrders((current) => current.map((item) => item.id === order.id ? updated : item))
+    setSelected(null)
+    setEditing(null)
+    const dates = updated.date === order.date ? order.date : `${order.date} and ${updated.date}`
+    setSaved(`Order ${updated.status === "Cancelled" ? "cancelled" : "updated"}. Replan any saved routes for ${dates}.`)
   }
   return (
     <div className="page">
@@ -914,7 +956,7 @@ function OrdersPage({
       {saved && (
         <div className="success-banner">
           <Icon name="check" />
-          Order created and added to the unassigned queue.
+          {saved}
         </div>
       )}
       <div className="order-counts">
@@ -951,6 +993,7 @@ function OrdersPage({
             <option>All statuses</option>
             <option>Delivered</option>
             <option>In transit</option>
+            <option>Cancelled</option>
             <option>Scheduled</option>
             <option>Unassigned</option>
             <option>Exception</option>
@@ -1001,10 +1044,15 @@ function OrdersPage({
         />
       </section>
       {selected && (
-        <OrderDrawer onClose={() => setSelected(null)} order={selected} />
+        <OrderDrawer onClose={() => setSelected(null)} order={selected}
+          onEdit={() => { setEditing(selected); setSelected(null) }}
+          onCancel={() => update(selected, { cancel: true })} />
+      )}
+      {editing && (
+        <OrderModal date={date} order={editing} onClose={() => setEditing(null)} onSave={(draft) => update(editing, draft)} />
       )}
       {newOpen && (
-        <NewOrderModal date={date} onClose={() => setNewOpen(false)} onSave={save} />
+        <OrderModal date={date} onClose={() => setNewOpen(false)} onSave={save} />
       )}
     </div>
   )
@@ -1631,7 +1679,7 @@ function AnalyticsPage({ date, setDate }: ReportDate) {
 function describeRun(run: RoutePlan) {
   if (run.event?.type === "delay") return `${run.event.delayMinutes}-minute delay · ${run.event.vehicleId}`
   if (run.event?.type === "delivered") return `${run.event.orderId} delivered at ${run.event.at}`
-  return "Optimization run"
+  return run.replanned ? "Remaining stops replanned" : "Optimization run"
 }
 
 function HistoryPage({ date, setDate }: ReportDate) {
@@ -1644,7 +1692,7 @@ function HistoryPage({ date, setDate }: ReportDate) {
   const changes = selected && previous ? comparePlans(previous, selected) : []
   const visible = runs?.filter((run) =>
     String(run.id).includes(search.trim().replace(/^#/, "")) &&
-    (filter === "all" || (run.event?.type ?? "optimization") === filter),
+    (filter === "all" || (run.event?.type ?? (run.replanned ? "replan" : "optimization")) === filter),
   ) ?? []
 
   return (
@@ -1674,6 +1722,7 @@ function HistoryPage({ date, setDate }: ReportDate) {
               <select aria-label="Run type" className="select" onChange={(event) => setFilter(event.target.value)} value={filter}>
                 <option value="all">All run types</option>
                 <option value="optimization">Optimization</option>
+                <option value="replan">Remaining stops replanned</option>
                 <option value="delivered">Delivery completed</option>
                 <option value="delay">Delay reported</option>
               </select>

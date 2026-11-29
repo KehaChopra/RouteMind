@@ -10,7 +10,7 @@ export type Order = {
   load: string
   loadValue: number
   driver: string
-  status: "Delivered" | "In transit" | "Scheduled" | "Unassigned" | "Exception"
+  status: "Delivered" | "In transit" | "Cancelled" | "Scheduled" | "Unassigned" | "Exception"
   service: string
   serviceMinutes: number
   parcelCount: number

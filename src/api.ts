@@ -23,6 +23,7 @@ export type RoutePlan = {
   comparison?: { method: string, assigned: number, distanceKm: number }[]
   orderCount: number
   previousPlanId?: number
+  replanned?: boolean
   event?: {
     vehicleId: string
     type: "delivered" | "delay"
@@ -93,9 +94,13 @@ export function createOrder(order: OrderDraft) {
   return post<Order>("/api/orders", order)
 }
 
-function post<T>(url: string, input: object) {
+export function changeOrder(id: string, changes: OrderDraft | { cancel: true }) {
+  return post<Order>(`/api/orders/${encodeURIComponent(id)}`, changes, "PATCH")
+}
+
+function post<T>(url: string, input: object, method = "POST") {
   return request<T>(url, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   })
@@ -129,6 +134,10 @@ export function generatePlan(date: string, strategy: PlannerStrategy, travelMode
   return post<RoutePlan>("/api/plans", { date, travelMode, strategy })
 }
 
+export function replanRemaining(date: string, planId: number) {
+  return post<RoutePlan>("/api/plans/replan", { date, planId })
+}
+
 export type DeliveryUpdate =
   | { type: "delivered", orderId: string, at: string }
   | { type: "delay", minutes: number }
@@ -141,7 +150,7 @@ export type CustomerTrackingStatus = {
   orderId: string
   date: string
   window: string
-  status: "Awaiting scheduling" | "Scheduled" | "Delivered"
+  status: "Awaiting scheduling" | "Scheduled" | "Delivered" | "Cancelled"
   eta: string | null
   completedAt: string | null
 }

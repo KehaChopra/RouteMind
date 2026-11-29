@@ -57,7 +57,7 @@ function bestInsertion(routes, order, travel) {
     if (route.loadKg + order.loadValue - route.vehicle.capacity > 1e-9) continue
     for (let index = 0; index <= route.orders.length; index++) {
       const orders = route.orders.toSpliced(index, 0, order)
-      const result = schedule(route.driver, orders, travel)
+      const result = schedule(route.driver, orders, travel, route.location, route.readyAt)
       if (!result) continue
       const addedDistance = result.distanceKm - (route.schedule?.distanceKm ?? 0)
       if (!best || addedDistance < best.addedDistance ||
@@ -73,16 +73,34 @@ export function planningOrders(date, allOrders) {
   return allOrders.filter((order) => order.date === date && pendingStatuses.has(order.status))
 }
 
-export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoTravel, strategy = "greedy") {
+export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoTravel, strategy = "greedy", previousRoutes = [], notBefore = 0) {
   const availableDrivers = new Map(drivers
     .filter((driver) => driver.status === "Available")
     .map((driver) => [driver.id, driver]))
-  const routes = vehicles
-    .filter((vehicle) => vehicle.status === "Available" && availableDrivers.has(vehicle.driverId))
-    .map((vehicle) => ({
-      vehicle, driver: availableDrivers.get(vehicle.driverId), orders: [], schedule: null, loadKg: 0,
-    }))
-  const maxCapacity = routes.reduce((max, route) => Math.max(max, route.vehicle.capacity), 0)
+  const previousByVehicle = new Map(previousRoutes.map((route) => [route.vehicleId, route]))
+  const latestCompletion = previousRoutes.reduce((latest, route) => route.stops.reduce(
+    (time, stop) => stop.completedAt ? Math.max(time, minutes(stop.completedAt)) : time, latest,
+  ), notBefore)
+  const routes = vehicles.flatMap((vehicle) => {
+    const previous = previousByVehicle.get(vehicle.id)
+    const driver = availableDrivers.get(vehicle.driverId)
+    if (!previous && (vehicle.status !== "Available" || !driver)) return []
+    const completed = previous?.stops.filter((stop) => stop.completedAt) ?? []
+    const shift = previous?.shiftEnd
+      ? { id: previous.driverId, name: previous.driverName, shiftStart: previous.shiftStart, shiftEnd: previous.shiftEnd }
+      : driver
+    if (!shift) return []
+    const location = completed.length ? travel.find(completed.at(-1).address) : travel.depot
+    const readyAt = Math.max(minutes(previous?.readyAt ?? shift.shiftStart), latestCompletion)
+    const loadKg = completed.reduce((sum, stop) => sum + stop.loadKg, 0)
+    return [{
+      vehicle, driver: shift, previous, completed, location, readyAt, orders: [], loadKg,
+      eligible: location !== undefined && vehicle.status === "Available" && driver?.id === shift.id,
+      schedule: location === undefined ? null : schedule(shift, [], travel, location, readyAt),
+    }]
+  })
+  const eligibleRoutes = routes.filter((route) => route.eligible)
+  const maxCapacity = eligibleRoutes.reduce((max, route) => Math.max(max, route.vehicle.capacity), 0)
   const orders = planningOrders(date, allOrders)
   const nodes = orders.map((order) => ({
     id: order.id, location: travel.find(order.address), start: minutes(order.windowStart),
@@ -96,7 +114,7 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
   const unassigned = []
   for (const order of orders) {
     const location = travel.find(order.address)
-    const assignment = location !== undefined && bestInsertion(routes, { ...order, location }, travel)
+    const assignment = location !== undefined && bestInsertion(eligibleRoutes, { ...order, location }, travel)
     if (assignment) {
       assignment.route.orders = assignment.orders
       assignment.route.schedule = assignment.result
@@ -104,14 +122,16 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
       continue
     }
 
-    let reason = "No feasible insertion within delivery windows and driver shifts."
-    if (!routes.length) reason = "No available driver paired with an available vehicle."
+    let reason = previousRoutes.length
+      ? "The updated route cannot fit this stop within delivery windows and driver shifts."
+      : "No feasible insertion within delivery windows and driver shifts."
+    if (!eligibleRoutes.length) reason = "No available driver paired with an available vehicle."
     else if (order.loadValue - maxCapacity > 1e-9) reason = "Order exceeds the capacity of every available vehicle."
     else if (location === undefined) reason = travel.missingAddress
-    else if (!travel.leg(travel.depot, location) || !travel.leg(location, travel.depot)) {
+    else if ((!previousRoutes.length && !travel.leg(travel.depot, location)) || !travel.leg(location, travel.depot)) {
       reason = "No road route was found between this address and the depot."
     }
-    else if (routes.every((route) => route.loadKg + order.loadValue - route.vehicle.capacity > 1e-9)) {
+    else if (eligibleRoutes.every((route) => route.loadKg + order.loadValue - route.vehicle.capacity > 1e-9)) {
       reason = "The remaining capacity of every available vehicle is too low."
     }
     unassigned.push({ orderId: order.id, address: order.address, reason })
@@ -121,18 +141,32 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
     date,
     method: strategy === "graph" ? "GNN-assisted greedy insertion" : method,
     travelSource: travel.source,
-    orderCount: orders.length,
-    routes: routes.filter((route) => route.schedule).map((route) => ({
-      vehicleId: route.vehicle.id,
-      driverId: route.driver.id,
-      driverName: route.driver.name,
-      shiftStart: route.driver.shiftStart,
-      shiftEnd: route.driver.shiftEnd,
-      capacityKg: route.vehicle.capacity,
-      loadKg: Number(route.loadKg.toFixed(8)),
-      ...route.schedule,
-      distanceKm: Number(route.schedule.distanceKm.toFixed(3)),
-    })),
+    orderCount: orders.length + routes.reduce((sum, route) => sum + route.completed.length, 0),
+    routes: routes.filter((route) => route.orders.length || route.previous?.readyAt || route.completed.length).map((route) => {
+      let location = travel.depot
+      let traveledKm = 0
+      for (const stop of route.completed) {
+        const next = travel.find(stop.address)
+        traveledKm += travel.leg(location, next)?.distanceKm ?? 0
+        location = next
+      }
+      const back = route.location === undefined ? null : travel.leg(route.location, travel.depot)
+      const remaining = route.schedule
+      return {
+        vehicleId: route.vehicle.id,
+        driverId: route.driver.id,
+        driverName: route.driver.name,
+        shiftStart: route.driver.shiftStart,
+        shiftEnd: route.driver.shiftEnd,
+        capacityKg: route.vehicle.capacity,
+        loadKg: Number(route.loadKg.toFixed(8)),
+        ...(route.readyAt > minutes(route.driver.shiftStart) || route.previous?.readyAt ? { readyAt: clock(route.readyAt) } : {}),
+        stops: [...route.completed, ...(remaining?.stops ?? [])],
+        returnAt: remaining?.returnAt ?? null,
+        distanceKm: Number((traveledKm + (remaining?.distanceKm ?? back?.distanceKm ?? 0)).toFixed(3)),
+        durationMinutes: route.readyAt - minutes(route.driver.shiftStart) + (remaining?.durationMinutes ?? back?.minutes ?? 0),
+      }
+    }),
     unassigned,
   }
 }

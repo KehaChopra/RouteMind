@@ -34,10 +34,10 @@ export function prepareCustomerTracking(db, plans) {
       const plan = plans.latest(order.date)
       const stop = plan?.routes.flatMap((route) => route.stops).find((item) => item.orderId === orderId)
       const delivered = Boolean(stop?.completedAt || order.status === "Delivered")
-      const status = delivered ? "Delivered" : stop ? "Scheduled" : "Awaiting scheduling"
+      const status = order.status === "Cancelled" ? "Cancelled" : delivered ? "Delivered" : stop ? "Scheduled" : "Awaiting scheduling"
       return {
         orderId, date: order.date, window: `${order.windowStart}–${order.windowEnd}`,
-        status, eta: delivered ? null : stop?.eta ?? null, completedAt: stop?.completedAt ?? null,
+        status, eta: delivered || status === "Cancelled" ? null : stop?.eta ?? null, completedAt: stop?.completedAt ?? null,
       }
     },
   }

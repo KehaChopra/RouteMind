@@ -18,6 +18,17 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking }) 
     response.status(201).json(orders.create(request.body))
   })
 
+  app.patch("/api/orders/:id", (request, response) => {
+    const id = Number(/^RM-(\d+)$/.exec(request.params.id)?.[1])
+    if (!Number.isSafeInteger(id)) return response.status(404).json({ error: "Order not found." })
+    const cancel = request.body?.cancel === true
+    const error = cancel ? null : validateOrder(request.body)
+    if (error) return response.status(400).json({ error })
+    const result = cancel ? orders.cancel(id) : orders.update(id, request.body)
+    if (!result) return response.status(409).json({ error: "Only pending orders can be changed or cancelled." })
+    response.json(result)
+  })
+
   app.post("/api/orders/:id/tracking-link", (request, response) => {
     const id = Number(/^RM-(\d+)$/.exec(request.params.id)?.[1])
     const result = Number.isSafeInteger(id) && customerTracking.share(id)
@@ -73,6 +84,15 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking }) 
     }
     if (strategy !== "greedy" && strategy !== "graph") return response.status(400).json({ error: "Select a valid planning method." })
     const result = await delivery.generate(date, travelMode, strategy)
+    response.status(result.status).json(result.plan ?? { error: result.error })
+  })
+
+  app.post("/api/plans/replan", async (request, response) => {
+    const { date, planId } = request.body ?? {}
+    if (!isDate(date) || !Number.isSafeInteger(planId) || planId < 1) {
+      return response.status(400).json({ error: "Select a valid saved plan." })
+    }
+    const result = await delivery.replan(date, planId)
     response.status(result.status).json(result.plan ?? { error: result.error })
   })
 

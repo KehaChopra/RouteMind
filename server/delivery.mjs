@@ -1,5 +1,5 @@
 import { buildPlan, clock, minutes, planningOrders, schedule } from "./planner.mjs"
-import { coordinateSnapshot, demoTravel, matrixTravel } from "./travel.mjs"
+import { addressKey, coordinateSnapshot, demoTravel, matrixTravel } from "./travel.mjs"
 import { isDate, isTime } from "./validation.mjs"
 
 export function createDeliveryEventsTable(db) {
@@ -32,7 +32,7 @@ function reviseRoute(route, driver, pending, orders, readyAt, travel) {
   for (const stop of pending) {
     const order = orders.get(stop.orderId)
     const candidate = { ...order, location: travel.find(stop.address) }
-    const next = schedule(driver, [...kept, candidate], travel, location, readyAt)
+    const next = order && candidate.location !== undefined && schedule(driver, [...kept, candidate], travel, location, readyAt)
     if (next) {
       kept.push(candidate)
       projected = next
@@ -76,7 +76,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
     INSERT INTO delivery_events (planId, vehicleId, type, orderId, at, delayMinutes)
     VALUES (?, ?, ?, ?, ?, ?)
   `)
-  const deliver = db.prepare("UPDATE orders SET status = 'Delivered', driver = ? WHERE id = ? AND status <> 'Delivered'")
+  const deliver = db.prepare("UPDATE orders SET status = 'Delivered', driver = ? WHERE id = ? AND status IN ('Scheduled', 'Unassigned', 'Exception')")
 
   function write(operation) {
     db.exec("BEGIN IMMEDIATE")
@@ -92,14 +92,59 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
 
   const inProgress = { status: 409, error: "This plan is already in progress. Update it from Live Tracking." }
 
+  const strategyFor = (plan) => plan.method.startsWith("GNN") ? "graph" : "greedy"
+  const isInProgress = (plan) => plan?.event || plan?.routes.some((route) => route.readyAt || route.stops.some((stop) => stop.completedAt))
+
   return {
+    replan: async (date, planId) => {
+      const previous = plans.latest(date)
+      if (!previous || previous.id !== planId) return { status: 409, error: "The plan has changed. Reload it first." }
+      const mode = previous.travelMode ?? "demo"
+      const inputs = planningOrders(date, orders.list())
+      const completed = previous.routes.flatMap((route) => route.stops.filter((stop) => stop.completedAt))
+      let snapshot
+      if (mode !== "demo") {
+        const original = plans.loadTravel(previous.travelPlanId ?? previous.id)
+        if (!original) return { status: 409, error: "The original travel estimates could not be found." }
+        if (mode === "road" && !roadProvider) return { status: 503, error: "Road routing is unavailable. Configure the provider using the README." }
+        // Keep completed addresses available as the starting points for active drivers.
+        const origins = completed.map((stop) => {
+          const index = original.addresses.indexOf(addressKey(stop.address))
+          const coordinates = stop.coordinates ?? (index >= 0 ? original.locations?.[index + 1] : undefined)
+          return { address: stop.address, coordinates: coordinates?.join(",") }
+        })
+        const result = mode === "road"
+          ? await roadProvider([...origins, ...inputs].map((order) => order.address))
+          : coordinateSnapshot(depotCoordinates ?? original.locations?.[0]?.join(","), [...origins, ...inputs])
+        if (!result.snapshot) return result
+        snapshot = result.snapshot
+        const travel = matrixTravel(snapshot, mode)
+        if (origins.some((origin) => travel.find(origin.address) === undefined)) {
+          return { status: 422, error: "Travel estimates for a completed stop are unavailable. The saved plan was kept." }
+        }
+      }
+
+      return write(() => {
+        if (plans.latest(date)?.id !== planId ||
+          JSON.stringify(planningOrders(date, orders.list())) !== JSON.stringify(inputs)) {
+          return { status: 409, error: "The plan or its orders changed while loading travel times. Try replanning again." }
+        }
+        const travel = snapshot ? matrixTravel(snapshot, mode) : demoTravel
+        const revised = buildPlan(date, inputs, fleet.list(), travel, strategyFor(previous), previous.routes)
+        const plan = plans.save({
+          ...revised, ...(snapshot ? { travelMode: mode } : {}), previousPlanId: planId, replanned: true,
+        })
+        if (snapshot) plans.saveTravel(plan.id, snapshot)
+        return { status: 201, plan }
+      })
+    },
     generate: async (date, mode = "demo", strategy = "greedy") => {
       if (mode === "demo") {
-        return write(() => plans.latest(date)?.event ? inProgress :
+        return write(() => isInProgress(plans.latest(date)) ? inProgress :
           { status: 201, plan: plans.save(buildPlan(date, orders.list(), fleet.list(), demoTravel, strategy)) })
       }
       const previous = plans.latest(date)
-      if (previous?.event) return inProgress
+      if (isInProgress(previous)) return inProgress
       if (mode === "road" && !roadProvider) return { status: 503, error: "Road routing is unavailable. Configure the provider using the README." }
 
       const inputs = planningOrders(date, orders.list())
@@ -156,7 +201,15 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
         return { status: 400, error: "Only the next pending stop can be marked delivered." }
       }
 
-      const orderRecords = new Map(orders.list().map((order) => [order.id, order]))
+      const currentOrders = planningOrders(plan.date, orders.list())
+      const orderRecords = new Map(currentOrders.map((order) => [order.id, order]))
+      if (completion && pending.some((stop) => {
+        const order = orderRecords.get(stop.orderId)
+        return !order || order.address !== stop.address || order.window !== stop.window ||
+          order.loadValue !== stop.loadKg || (stop.serviceMinutes != null && order.serviceMinutes !== stop.serviceMinutes)
+      })) {
+        return { status: 409, error: "An order changed. Replan the remaining stops before recording this delivery." }
+      }
       const event = {
         vehicleId: route.vehicleId,
         type: input.type,
@@ -171,15 +224,24 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
       if (completion && !deliver.run(route.driverName, Number(input.orderId.slice(3))).changes) {
         return { status: 409, error: "This delivery was already updated. Reload the plan." }
       }
-      const revised = reviseRoute(updatedRoute, driver, completion ? pending.slice(1) : pending, orderRecords, readyAt, travel)
+      let revision
+      if (completion) {
+        const revised = reviseRoute(updatedRoute, driver, pending.slice(1), orderRecords, readyAt, travel)
+        revision = {
+          date: plan.date,
+          method: plan.method,
+          travelSource: plan.travelSource,
+          orderCount: plan.orderCount,
+          routes: plan.routes.map((item) => item === route ? revised.route : item),
+          unassigned: [...plan.unassigned, ...revised.exceptions],
+        }
+      } else {
+        const previousRoutes = plan.routes.map((item) => item === route ? { ...item, readyAt: event.at } : item)
+        revision = buildPlan(plan.date, currentOrders, fleet.list(), travel, strategyFor(plan), previousRoutes, previous)
+      }
       const saved = plans.save({
-        date: plan.date,
-        method: plan.method,
-        travelSource: plan.travelSource,
+        ...revision,
         ...(snapshot ? { travelMode: plan.travelMode, travelPlanId: originalPlanId } : {}),
-        orderCount: plan.orderCount,
-        routes: plan.routes.map((item) => item === route ? revised.route : item),
-        unassigned: [...plan.unassigned, ...revised.exceptions],
         previousPlanId: plan.id,
         event,
       })

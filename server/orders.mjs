@@ -53,7 +53,25 @@ export function createOrdersTable(db) {
 export function prepareOrders(db) {
   const list = db.prepare("SELECT * FROM orders ORDER BY id DESC")
   const insert = db.prepare(insertSql)
+  const pending = "WHERE id = ? AND status IN ('Scheduled', 'Unassigned', 'Exception') RETURNING *"
+  const update = db.prepare(`
+    UPDATE orders SET customer = ?, address = ?, date = ?, priority = ?, windowStart = ?,
+      windowEnd = ?, parcelCount = ?, loadValue = ?, serviceMinutes = ?, coordinates = ?
+    ${pending}
+  `)
+  const cancel = db.prepare(`UPDATE orders SET status = 'Cancelled' ${pending}`)
   return {
+    update: (id, input) => {
+      const row = update.get(
+        input.customer.trim(), input.address.trim(), input.date, input.priority, input.windowStart,
+        input.windowEnd, input.parcelCount, input.loadValue, input.serviceMinutes, input.coordinates ?? null, id,
+      )
+      return row ? toOrder(row) : null
+    },
+    cancel: (id) => {
+      const row = cancel.get(id)
+      return row ? toOrder(row) : null
+    },
     list: () => list.all().map(toOrder),
     create: (input) => toOrder(insert.get(
       null, input.customer.trim(), input.address.trim(), input.date, input.priority,
