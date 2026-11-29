@@ -71,7 +71,7 @@ export function validateDeliveryEvent(input) {
   return "Enter a valid completion time or a delay from 1 to 720 minutes."
 }
 
-export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depotCoordinates) {
+export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depotCoordinates, scoreGraph) {
   const insertEvent = db.prepare(`
     INSERT INTO delivery_events (planId, vehicleId, type, orderId, at, delayMinutes)
     VALUES (?, ?, ?, ?, ?, ?)
@@ -92,6 +92,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
 
   const inProgress = { status: 409, error: "This plan is already in progress. Update it from Live Tracking." }
 
+  const planningTravel = (travel) => scoreGraph ? { ...travel, scoreGraph } : travel
   const strategyFor = (plan) => plan.method.startsWith("GNN") ? "graph" : "greedy"
   const isInProgress = (plan) => plan?.event || plan?.routes.some((route) => route.readyAt || route.stops.some((stop) => stop.completedAt))
 
@@ -130,7 +131,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
           return { status: 409, error: "The plan or its orders changed while loading travel times. Try replanning again." }
         }
         const travel = snapshot ? matrixTravel(snapshot, mode) : demoTravel
-        const revised = buildPlan(date, inputs, fleet.list(), travel, strategyFor(previous), previous.routes)
+        const revised = buildPlan(date, inputs, fleet.list(), planningTravel(travel), strategyFor(previous), previous.routes)
         const plan = plans.save({
           ...revised, ...(snapshot ? { travelMode: mode } : {}), previousPlanId: planId, replanned: true,
         })
@@ -141,7 +142,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
     generate: async (date, mode = "demo", strategy = "greedy") => {
       if (mode === "demo") {
         return write(() => isInProgress(plans.latest(date)) ? inProgress :
-          { status: 201, plan: plans.save(buildPlan(date, orders.list(), fleet.list(), demoTravel, strategy)) })
+          { status: 201, plan: plans.save(buildPlan(date, orders.list(), fleet.list(), planningTravel(demoTravel), strategy)) })
       }
       const previous = plans.latest(date)
       if (isInProgress(previous)) return inProgress
@@ -162,7 +163,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
         const travel = matrixTravel(result.snapshot, mode)
         const availableFleet = fleet.list()
         const greedy = buildPlan(date, inputs, availableFleet, travel)
-        const graph = buildPlan(date, inputs, availableFleet, travel, "graph")
+        const graph = buildPlan(date, inputs, availableFleet, planningTravel(travel), "graph")
         const comparison = [greedy, graph].map((candidate) => ({
           method: candidate.method,
           assigned: candidate.orderCount - candidate.unassigned.length,
@@ -237,7 +238,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
         }
       } else {
         const previousRoutes = plan.routes.map((item) => item === route ? { ...item, readyAt: event.at } : item)
-        revision = buildPlan(plan.date, currentOrders, fleet.list(), travel, strategyFor(plan), previousRoutes, previous)
+        revision = buildPlan(plan.date, currentOrders, fleet.list(), planningTravel(travel), strategyFor(plan), previousRoutes, previous)
       }
       const saved = plans.save({
         ...revision,

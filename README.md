@@ -80,7 +80,13 @@ Open an order and click **Get tracking link**. The order-specific link shows the
 
 **Greedy insertion** prioritizes orders and tries the least-distance feasible insertion. **GNN-assisted insertion** uses a small learned graph layer to rank orders within each priority according to likely scheduling conflicts. Both methods use the same constraint checks. The comparison table uses identical inputs and travel times. Distance is for assigned deliveries, so compare the assigned counts alongside distance.
 
-Run `npm run evaluate:planner` for the reproducible benchmark of 40 held-out synthetic scenarios. The model learns on a separate set of synthetic scenarios. MIDEA integration remains pending until the intended package and interface are identified.
+Run `npm run evaluate:planner` for the reproducible benchmark of 40 held-out synthetic scenarios. The model learns on a separate set of synthetic scenarios.
+
+### Try the Python graph scorer
+
+Set `ROUTEMIND_PYTHON=python3` in the API process environment to opt in. The scorer uses Python 3.9 or newer with only standard-library modules. Express sends graph features and travel times to a local Python subprocess and uses its scores to rank deliveries. The existing planner still constructs and validates routes. JavaScript remains the default when the variable is unset.
+
+Run `npm run evaluate:planner -- --python` to compare Python and JavaScript on the same scenarios. Python loads the saved model weights and its benchmark time includes starting a Python process for each graph. To regenerate the weights after changing training, run `python3 server/python/graph_model.py --train > server/python/graph_weights.json` from the project directory. Run `node --test server/python/graph-parity.test.mjs` to check score parity and replanning. MIDEA integration remains pending until the intended package and interface are identified.
 
 ## Review history and analytics
 

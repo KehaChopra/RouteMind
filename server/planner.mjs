@@ -106,7 +106,7 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
     id: order.id, location: travel.find(order.address), start: minutes(order.windowStart),
     end: minutes(order.windowEnd), service: order.serviceMinutes,
   })).filter((node) => node.location !== undefined)
-  const scores = strategy === "graph" ? graphScores(nodes, travel) : new Map()
+  const scores = strategy === "graph" ? (travel.scoreGraph ?? graphScores)(nodes, travel) : new Map()
   orders.sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority] ||
     (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) ||
     a.windowEnd.localeCompare(b.windowEnd) || a.id.localeCompare(b.id))
