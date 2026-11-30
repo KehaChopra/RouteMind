@@ -1691,6 +1691,7 @@ td strong {
 }
 
 .form input,
+.form textarea,
 .form select,
 .setting-fields input,
 .setting-fields select {
@@ -1706,6 +1707,7 @@ td strong {
 }
 
 .form input:focus,
+.form textarea:focus,
 .form select:focus,
 .setting-fields input:focus,
 .setting-fields select:focus {
@@ -2613,4 +2615,11 @@ td strong {
 
 .status-issues-found {
   color: #9b3d33;
+}
+
+.form textarea {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
 }

@@ -4,21 +4,25 @@ RouteMind is a logistics operations dashboard prototype for planning daily deliv
 
 ## Features
 
-- **Overview:** At-a-glance delivery metrics, active routes, recent orders, and alerts.
-- **Route planner:** Generate and save a dated plan with vehicle assignments, stop sequences, arrival estimates, and unassigned orders.
-- **Orders:** Browse and filter orders, inspect order details, and add an order.
-- **Fleet:** Review vehicle and driver information and add fleet entries.
-- **Live Tracking:** Mark the next stop delivered and record delays against the saved plan.
-- **Analytics and history:** Review saved plan versions, compare changes after delays, and see delivery outcomes and reported delay totals.
-- **Customer status:** Create an order-specific link that shows scheduling status, ETA, and completion time.
+RouteMind follows the project presentation's DFDs: six modules (Manage Orders, Manage Drivers & Vehicles, Validate Constraints, Optimize Routes, Track Deliveries, Generate Analytics) over eight data stores (D1–D8), with business, driver and customer views.
 
-Orders, fleet records, generated plans, and delivery events are stored through an Express API in SQLite. A new database starts empty. The Overview shows totals from saved records and plans.
+- **Overview:** At-a-glance delivery metrics, active routes, recent orders, and alerts.
+- **Route Planner:** Validates planning constraints, then runs the Python **GNN + MIDEA** AI pipeline to generate a feasible plan with vehicle assignments, stop sequences, ETAs, estimated cost and unassigned orders.
+- **Orders (D2):** Browse, filter, add, edit and cancel orders. Customer instructions appear in the order details.
+- **Drivers & Vehicles (D3, D4):** Review and add drivers and vehicles.
+- **Live Tracking (D7):** Mark the next stop delivered, record delays (re-runs AI replanning) and see each driver's last shared location.
+- **Driver View:** The driver's assigned route, delivery and delay updates, current-location sharing (D6) and route-update notifications.
+- **Notifications:** Drivers are told about new and changed routes, customers about scheduled and revised ETAs, and the business about newly unassigned orders and customer requests.
+- **Analytics and Optimization History (D8):** Delivery outcomes, delays, estimated cost, and every optimization run with its AI pipeline statistics.
+- **Settings (D1):** Business profile and the cost per km / per driver hour used to price plans.
+- **Customer status:** An order-specific link that shows status, ETA and updates, and lets the customer correct the address, set a preferred window or add delivery instructions.
 
 ## Getting started
 
 ### Requirements
 
 - Node.js 22.18 or newer in the 22.x series
+- Python 3.9 or newer (standard library only) for the AI pipeline
 - pnpm 10.34.3 (the repository pins this with Mise)
 
 ### Install and run

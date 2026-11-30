@@ -1899,6 +1899,18 @@ function NotificationBell() {
       window.clearTimeout(timer)
     }
   }, [tick])
+  useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent | Event) => {
+      if (event.type === "hashchange" || !(event.target as Element).closest?.(".notify")) setOpen(false)
+    }
+    document.addEventListener("mousedown", close)
+    window.addEventListener("hashchange", close)
+    return () => {
+      document.removeEventListener("mousedown", close)
+      window.removeEventListener("hashchange", close)
+    }
+  }, [open])
   return (
     <div className="notify">
       <button aria-label={`Notifications${data?.unread ? `, ${data.unread} unread` : ""}`} className="notify-button" onClick={() => setOpen(!open)}>
