@@ -1,4 +1,4 @@
-// Loads a small New Delhi demo: business profile, 2 drivers, 2 vehicles and 2 orders.
+// Loads a small New Delhi demo: business profile, 2 drivers, 2 vehicles and 6 orders.
 // Usage: ROUTEMIND_DB=.route-mind/demo.sqlite npm run demo:seed [-- YYYY-MM-DD]
 import { mkdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -32,6 +32,23 @@ try {
     db.orders.create({
       customer: "India Gate Kiosk", address: "India Gate, New Delhi 110001", date, priority: "Standard",
       windowStart: "10:00", windowEnd: "11:30", parcelCount: 1, loadValue: 15, serviceMinutes: 10,
+    })
+    // A tight early window, a low-priority order, a late stop and one order too heavy for any van.
+    db.orders.create({
+      customer: "Karol Bagh Textiles", address: "Karol Bagh Market, New Delhi 110005", date, priority: "Standard",
+      windowStart: "09:15", windowEnd: "10:00", parcelCount: 1, loadValue: 10, serviceMinutes: 10,
+    })
+    db.orders.create({
+      customer: "Saket Electronics", address: "Select Citywalk, Saket, New Delhi 110017", date, priority: "Low",
+      windowStart: "11:00", windowEnd: "12:30", parcelCount: 2, loadValue: 25, serviceMinutes: 10,
+    })
+    db.orders.create({
+      customer: "Hauz Khas Cafe", address: "Hauz Khas Village, New Delhi 110016", date, priority: "Standard",
+      windowStart: "11:30", windowEnd: "12:15", parcelCount: 1, loadValue: 15, serviceMinutes: 10,
+    })
+    db.orders.create({
+      customer: "Okhla Machinery", address: "Okhla Industrial Estate Phase 3, New Delhi 110020", date, priority: "Standard",
+      windowStart: "10:00", windowEnd: "12:00", parcelCount: 1, loadValue: 150, serviceMinutes: 10,
     })
     console.log(`Demo data for ${date} saved to ${filename}`)
     console.log("Start the API with ROUTEMIND_DB pointing at this file and ROUTEMIND_DEPOT_COORDINATES=77.2167,28.6315")

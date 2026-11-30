@@ -51,7 +51,7 @@ Keep the API running while using the preview. Run `pnpm test` to check API valid
 
 ## Demo data
 
-`npm run demo:seed` creates `.route-mind/demo.sqlite` with a New Delhi business profile, two drivers, two vehicles (100 kg and 40 kg) and two orders for today (pass another date after `--`, e.g. `npm run demo:seed -- 2026-12-01`). It refuses to touch a database that already has data. Start the API on it with:
+`npm run demo:seed` creates `.route-mind/demo.sqlite` with a New Delhi business profile, two drivers, two vehicles (100 kg and 40 kg) and six orders for today, including one too heavy for any van (pass another date after `--`, e.g. `npm run demo:seed -- 2026-12-01`). It refuses to touch a database that already has data. Start the API on it with:
 
 ```bash
 ROUTEMIND_DB=.route-mind/demo.sqlite ROUTEMIND_DEPOT_COORDINATES=77.2167,28.6315 node --env-file=.env.local server/index.mjs
