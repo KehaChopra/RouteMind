@@ -7,9 +7,11 @@ function features(nodes, leg, depot) {
     Math.min(1, node.end / 1440),
     Math.min(1, node.service / 60),
     Math.min(1, (leg(depot, node.location)?.minutes ?? 120) / 120),
+    Math.min(1, node.demand ?? 0),
+    node.priority ?? 0.5,
   ])
   return nodes.map((node, index) => {
-    const message = [0, 0, 0, 0]
+    const message = Array(own[0].length).fill(0)
     let total = 0
     for (const [otherIndex, other] of nodes.entries()) {
       if (index === otherIndex) continue
@@ -31,9 +33,14 @@ export function syntheticScenario(seed) {
   }
   const nodes = Array.from({ length: 8 }, (_, index) => {
     const start = 540 + random(190)
+    const location = [random(28) - 14, random(28) - 14]
+    const end = start + 15 + random(85)
+    const service = 5 + random(16)
+    const load = 10 + random(36)
+    const priorityLabel = ["High", "Standard", "Low"][random(3)]
     return {
-      id: `O${index + 1}`, location: [random(28) - 14, random(28) - 14],
-      start, end: start + 15 + random(85), service: 5 + random(16), load: 10 + random(36),
+      id: `O${index + 1}`, location, start, end, service, load,
+      demand: load / 100, priority: priorityValue[priorityLabel], priorityLabel,
     }
   })
   return { nodes, depot: [0, 0], leg: syntheticLeg }
@@ -63,7 +70,7 @@ function train() {
       examples.push({ input: inputs[index], target: conflictRate })
     }
   }
-  const fitted = Array(9).fill(0)
+  const fitted = Array(13).fill(0)
   for (let epoch = 0; epoch < 30; epoch++) {
     const rate = 0.12 / (1 + epoch / 10)
     for (const { input, target } of examples) {
@@ -73,6 +80,8 @@ function train() {
   }
   return fitted
 }
+
+export const priorityValue = { High: 1, Standard: 0.5, Low: 0 }
 
 // One learned graph-convolution layer over each stop and its travel-weighted neighbors.
 export function graphScores(nodes, travel) {

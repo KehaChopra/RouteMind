@@ -4,6 +4,8 @@ import { validateDriver, validateVehicle } from "./fleet.mjs"
 import { validateOrder } from "./orders.mjs"
 import { isDate } from "./validation.mjs"
 
+const strategies = new Set(["midea", "graph", "greedy"])
+
 export function createApp({ orders, fleet, plans, delivery, customerTracking }) {
   const app = express()
   app.use(express.json({ limit: "16kb" }))
@@ -77,12 +79,12 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking }) 
   })
 
   app.post("/api/plans", async (request, response) => {
-    const { date, travelMode = "coordinates", strategy = "greedy" } = request.body ?? {}
+    const { date, travelMode = "coordinates", strategy = "midea" } = request.body ?? {}
     if (!isDate(date)) return response.status(400).json({ error: "Enter a valid planning date." })
     if (travelMode !== "demo" && travelMode !== "road" && travelMode !== "coordinates") {
       return response.status(400).json({ error: "Select a valid travel mode." })
     }
-    if (strategy !== "greedy" && strategy !== "graph") return response.status(400).json({ error: "Select a valid planning method." })
+    if (!strategies.has(strategy)) return response.status(400).json({ error: "Select a valid planning method." })
     const result = await delivery.generate(date, travelMode, strategy)
     response.status(result.status).json(result.plan ?? { error: result.error })
   })
@@ -93,7 +95,7 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking }) 
       return response.status(400).json({ error: "Select a valid saved plan." })
     }
     if ((travelMode !== undefined && travelMode !== "road") ||
-      (strategy !== undefined && strategy !== "graph" && strategy !== "greedy")) {
+      (strategy !== undefined && !strategies.has(strategy))) {
       return response.status(400).json({ error: "Select valid replanning settings." })
     }
     const result = await delivery.replan(date, planId, { travelMode, strategy })

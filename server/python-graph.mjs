@@ -6,7 +6,7 @@ const script = fileURLToPath(new URL("./python/graph_model.py", import.meta.url)
 export function pythonGraphScores(nodes, travel, executable = "python3") {
   if (nodes.length === 0) return new Map()
   const payload = {
-    nodes: nodes.map(({ start, end, service }) => ({ start, end, service })),
+    nodes: nodes.map(({ start, end, service, demand = 0, priority = 0.5 }) => ({ start, end, service, demand, priority })),
     depotMinutes: nodes.map((node) => travel.leg(travel.depot, node.location)?.minutes ?? null),
     travelMinutes: nodes.map((from) => nodes.map((to) => travel.leg(from.location, to.location)?.minutes ?? null)),
   }

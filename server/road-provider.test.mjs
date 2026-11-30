@@ -61,7 +61,7 @@ test("road planning uses provider estimates and reuses the saved matrix after re
       assert.equal(result.status, 201)
       initial = result.plan
       assert.equal(initial.travelMode, "road")
-      assert.equal(initial.comparison.length, 2)
+      assert.match(initial.method, /GNN/)
       const [route] = initial.routes
       assert.deepEqual(route.stops.map(({ orderId, eta }) => [orderId, eta]), [[first.id, "09:09"], [second.id, "09:26"]])
       assert.equal(route.distanceKm, 13.1)
@@ -109,7 +109,6 @@ test("coordinate mode works without a road provider or sample records", async ()
     assert.match(result.plan.method, /GNN/)
     assert.equal(result.plan.routes[0].stops[0].orderId, order.id)
     assert.deepEqual(result.plan.routes[0].stops[0].coordinates, [77.21, 28.61])
-    assert.equal(result.plan.comparison.length, 2)
   } finally {
     db.close()
   }

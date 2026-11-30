@@ -51,6 +51,26 @@ export type RoutePlan = {
     }[]
   }[]
   unassigned: { orderId: string, address: string, reason: string }[]
+  optimization?: OptimizationRun
+}
+
+export type OptimizationRun = {
+  pipeline: string
+  note?: string
+  graph?: { nodes: number, edges: number }
+  stats?: {
+    algorithm: string
+    populationSize: number
+    selectionSize: number
+    generations: number
+    evaluations: number
+    clusters: number
+    runtimeMs: number
+  }
+  baseline?: { fitness: number, assigned: number, distanceKm: number }
+  selected?: { fitness: number, assigned: number, distanceKm: number }
+  candidatesChecked?: number
+  rejectedCandidates?: { fitness: number, violations: string[] }[]
 }
 
 export type PlanAnalytics = {
@@ -129,11 +149,11 @@ export function getAnalytics(date: string, signal: AbortSignal) {
 }
 
 export function generatePlan(date: string) {
-  return post<RoutePlan>("/api/plans", { date, travelMode: "road", strategy: "graph" })
+  return post<RoutePlan>("/api/plans", { date, travelMode: "road", strategy: "midea" })
 }
 
 export function replanRemaining(date: string, planId: number) {
-  return post<RoutePlan>("/api/plans/replan", { date, planId, travelMode: "road", strategy: "graph" })
+  return post<RoutePlan>("/api/plans/replan", { date, planId, travelMode: "road", strategy: "midea" })
 }
 
 export type DeliveryUpdate =

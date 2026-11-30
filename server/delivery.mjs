@@ -1,4 +1,4 @@
-import { buildPlan, clock, minutes, planningOrders, schedule } from "./planner.mjs"
+import { buildPlan, clock, minutes, planningOrders, schedule, strategyFor } from "./planner.mjs"
 import { addressKey, coordinateSnapshot, demoTravel, matrixTravel } from "./travel.mjs"
 import { isDate, isTime } from "./validation.mjs"
 
@@ -71,7 +71,7 @@ export function validateDeliveryEvent(input) {
   return "Enter a valid completion time or a delay from 1 to 720 minutes."
 }
 
-export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depotCoordinates, scoreGraph) {
+export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes) {
   const insertEvent = db.prepare(`
     INSERT INTO delivery_events (planId, vehicleId, type, orderId, at, delayMinutes)
     VALUES (?, ?, ?, ?, ?, ?)
@@ -92,8 +92,9 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
 
   const inProgress = { status: 409, error: "This plan is already in progress. Update it from Live Tracking." }
 
-  const planningTravel = (travel) => scoreGraph ? { ...travel, scoreGraph } : travel
-  const strategyFor = (plan) => plan.method.startsWith("GNN") ? "graph" : "greedy"
+  const planningTravel = (travel) => ({
+    ...travel, ...(scoreGraph ? { scoreGraph } : {}), ...(optimizeRoutes ? { optimizeOrder: optimizeRoutes } : {}),
+  })
   const isInProgress = (plan) => plan?.event || plan?.routes.some((route) => route.readyAt || route.stops.some((stop) => stop.completedAt))
 
   return {
@@ -141,7 +142,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
         return { status: 201, plan }
       })
     },
-    generate: async (date, mode = "demo", strategy = "greedy") => {
+    generate: async (date, mode = "demo", strategy = "midea") => {
       if (mode === "demo") {
         return write(() => isInProgress(plans.latest(date)) ? inProgress :
           { status: 201, plan: plans.save(buildPlan(date, orders.list(), fleet.list(), planningTravel(demoTravel), strategy)) })
@@ -164,14 +165,8 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
         // Read fleet availability inside the write transaction because travel times don't depend on it.
         const travel = matrixTravel(result.snapshot, mode)
         const availableFleet = fleet.list()
-        const greedy = buildPlan(date, inputs, availableFleet, travel)
-        const graph = buildPlan(date, inputs, availableFleet, planningTravel(travel), "graph")
-        const comparison = [greedy, graph].map((candidate) => ({
-          method: candidate.method,
-          assigned: candidate.orderCount - candidate.unassigned.length,
-          distanceKm: Number(candidate.routes.reduce((sum, route) => sum + route.distanceKm, 0).toFixed(3)),
-        }))
-        const saved = plans.save({ ...(strategy === "graph" ? graph : greedy), travelMode: mode, comparison })
+        const planned = buildPlan(date, inputs, availableFleet, planningTravel(travel), strategy)
+        const saved = plans.save({ ...planned, travelMode: mode })
         plans.saveTravel(saved.id, result.snapshot)
         return { status: 201, plan: saved }
       })

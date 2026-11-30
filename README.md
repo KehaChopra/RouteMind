@@ -49,7 +49,7 @@ Keep the API running while using the preview. Run `pnpm test` to check API valid
 
 1. Get an [openrouteservice API key](https://account.heigit.org/) and set `ROUTEMIND_ORS_KEY` in the API process environment. Set `ROUTEMIND_DEPOT_COORDINATES` to the depot’s longitude and latitude, separated by a comma. Restart the API after setting both variables.
 2. Add a driver in **Drivers & Vehicles**, then add a vehicle and select that driver. Add orders for the same date with full delivery addresses, including street, city, and postal code where available.
-3. Open **Route Planner**, select the date, and click **Optimize Routes**. The dashboard uses GNN-assisted insertion and automatically looks up road distances and estimated driving times. Select a vehicle to see its stops, ETAs, and load.
+3. Open **Route Planner**, select the date, and click **Optimize Routes**. The backend looks up road distances and estimated driving times, then sends the delivery graph to the Python GNN + MIDEA pipeline. Select a vehicle to see its stops, ETAs, and load.
 
 The planner checks vehicle capacity, delivery windows, service times, and whether drivers can return to the depot before their shifts end. The **Unassigned orders** list explains why any orders could not be scheduled.
 
@@ -69,17 +69,20 @@ Completed stops keep their vehicle, order and completion time. The planner start
 
 Open an order and click **Get tracking link**. The order-specific link shows the scheduled window, latest estimated arrival, and actual completion time once delivered. It omits names, addresses, and fleet details. Use it on the same local server for the evaluation. Deployment for external customers needs a reachable host and operator authentication.
 
-## Compare planning methods
+## AI route optimization (GNN + MIDEA)
 
-**Greedy insertion** prioritizes orders and tries the least-distance feasible insertion. **GNN-assisted insertion** uses a small learned graph layer to rank orders within each priority according to likely scheduling conflicts. Both methods use the same constraint checks. The comparison table uses identical inputs and travel times. Distance is for assigned deliveries, so compare the assigned counts alongside distance.
+Route generation follows DFD process 4 in the project presentation. Node.js/Express orchestrates the run and a Python AI/ML service (`server/python/route_pipeline.py`) does the optimization:
 
-Run `npm run evaluate:planner` for the reproducible benchmark of 40 held-out synthetic scenarios. The model learns on a separate set of synthetic scenarios.
+1. **Receive orders and constraints (4.1–4.2).** Pending orders for the date, vehicle capacities, driver shifts, time windows and service times.
+2. **Get distances (4.3).** openrouteservice geocodes addresses and returns a road distance and travel-time matrix.
+3. **Build the delivery graph (4.4).** The depot and delivery locations are nodes and travel connections are edges weighted by travel time. Each node carries time-window, service-time, travel-time, demand and priority features.
+4. **GNN + MIDEA pipeline (4.5).** A one-layer graph neural network (`graph_model.py`) aggregates each node's neighbours and scores how likely the delivery is to conflict with others. MIDEA (`midea.py`, the Mixture-based Iterated Density-Estimation Evolutionary Algorithm) starts from the GNN-guided order and evolves a population of candidate insertion orders: each generation selects the best 30%, clusters them, fits a normal distribution to each cluster and samples new candidates from the mixture.
+5. **Check constraints (4.6).** Every candidate is decoded by cheapest feasible insertion, so capacity, delivery windows, driver shift end and road connectivity are never broken. Orders that cannot fit stay unassigned and are penalised by priority, which feeds back into the next generation. Node.js rebuilds the chosen plan and re-checks every hard limit; a candidate with a violation is rejected and the next one is checked.
+6. **Calculate metrics and store (4.7–4.8).** Distance, duration and assignment counts are saved with the plan, and the run statistics (graph size, generations, evaluations, baseline vs selected fitness) are kept in the optimization history.
 
-### Try the Python graph scorer
+Priority is a ranking factor: unassigned High orders cost more than Standard or Low ones. The pipeline uses only the Python standard library (Python 3.9 or newer). It runs with `python3` by default; set `ROUTEMIND_PYTHON` to another interpreter, or to `off` to use the JavaScript GNN-guided greedy fallback. If Python cannot run, the plan is still created with the fallback and the history records why.
 
-Set `ROUTEMIND_PYTHON=python3` in the API process environment to opt in. The scorer uses Python 3.9 or newer with only standard-library modules. Express sends graph features and travel times to a local Python subprocess and uses its scores to rank deliveries. The existing planner still constructs and validates routes. JavaScript remains the default when the variable is unset.
-
-Run `npm run evaluate:planner -- --python` to compare Python and JavaScript on the same scenarios. Python loads the saved model weights and its benchmark time includes starting a Python process for each graph. To regenerate the weights after changing training, run `python3 server/python/graph_model.py --train > server/python/graph_weights.json` from the project directory. Run `node --test server/python/graph-parity.test.mjs` to check score parity and replanning. MIDEA integration remains pending until the intended package and interface are identified.
+Run `npm run evaluate:planner` to compare greedy insertion, GNN-guided greedy and GNN + MIDEA on 40 held-out synthetic scenarios with identical inputs. The GNN is trained on a separate set of synthetic scenarios. To regenerate its weights after changing training, run `python3 server/python/graph_model.py --train > server/python/graph_weights.json`. `node --test server/python/*.test.mjs` checks JavaScript/Python GNN parity, plan feasibility and replanning through the pipeline.
 
 ## Review history and analytics
 

@@ -2,14 +2,15 @@ import { mkdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { createApp } from "./app.mjs"
 import { openDatabase } from "./database.mjs"
-import { pythonGraphScores } from "./python-graph.mjs"
+import { createAiPipeline } from "./ai-pipeline.mjs"
 import { createRoadProvider } from "./road-provider.mjs"
 
 const filename = resolve(process.env.ROUTEMIND_DB ?? ".route-mind/orders.sqlite")
 mkdirSync(dirname(filename), { recursive: true })
-const python = process.env.ROUTEMIND_PYTHON
+// The Python GNN + MIDEA service runs by default. Set ROUTEMIND_PYTHON=off to use the JavaScript fallback.
+const python = process.env.ROUTEMIND_PYTHON ?? "python3"
 const database = openDatabase(filename, {
-  scoreGraph: python ? (nodes, travel) => pythonGraphScores(nodes, travel, python) : undefined,
+  optimizeRoutes: python === "off" ? undefined : createAiPipeline(python),
   depotCoordinates: process.env.ROUTEMIND_DEPOT_COORDINATES,
   roadProvider: createRoadProvider({
     apiKey: process.env.ROUTEMIND_ORS_KEY,

@@ -5,7 +5,7 @@ import { createFleetTables, prepareFleet } from "./fleet.mjs"
 import { createOrdersTable, prepareOrders } from "./orders.mjs"
 import { createPlansTable, createPlanTravelTable, preparePlans } from "./plans.mjs"
 
-export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGraph } = {}) {
+export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGraph, optimizeRoutes } = {}) {
   const db = new DatabaseSync(filename)
   db.exec("PRAGMA busy_timeout = 5000")
   db.exec("BEGIN IMMEDIATE")
@@ -27,7 +27,7 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
   }
   const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans: preparePlans(db) }
   return {
-    ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph),
+    ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes),
     customerTracking: prepareCustomerTracking(db, stores.plans), close: () => db.close(),
   }
 }

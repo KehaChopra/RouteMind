@@ -19,6 +19,7 @@ import {
   type DriverDraft,
   type OrderDraft,
   type RoutePlan,
+  type OptimizationRun,
   type VehicleDraft,
 } from "./api"
 import { comparePlans } from "./reporting"
@@ -579,6 +580,7 @@ function PlannerPage({ date, setDate }: {
               </section>
             )}
           </div>
+          {plan.optimization && <AiPipelinePanel run={plan.optimization} method={plan.method} />}
           {plan.unassigned.length > 0 && (
             <section className="panel">
               <div className="panel-head">
@@ -593,6 +595,39 @@ function PlannerPage({ date, setDate }: {
         </>
       )}
     </div>
+  )
+}
+
+function aiRows(run: OptimizationRun): [string, string][] {
+  const rows: [string, string][] = [["Pipeline", run.pipeline]]
+  if (run.note) rows.push(["Note", run.note])
+  if (run.graph) rows.push(["Delivery graph (4.4)", `${run.graph.nodes} nodes · ${run.graph.edges} edges`])
+  if (run.stats) {
+    rows.push(["MIDEA search (4.5)", `${run.stats.generations} generations · ${run.stats.evaluations} candidate plans · population ${run.stats.populationSize}`])
+    rows.push(["Mixture clusters", String(run.stats.clusters)])
+    rows.push(["Runtime", `${run.stats.runtimeMs} ms`])
+  }
+  if (run.baseline && run.selected) {
+    rows.push(["GNN-guided start", `${run.baseline.assigned} assigned · ${run.baseline.distanceKm} km`])
+    rows.push(["Selected plan", `${run.selected.assigned} assigned · ${run.selected.distanceKm} km`])
+  }
+  if (run.candidatesChecked) {
+    rows.push(["Constraint check (4.6)", `${run.candidatesChecked} candidate(s) checked · ${run.rejectedCandidates?.length ?? 0} rejected`])
+  }
+  return rows
+}
+
+function AiPipelinePanel({ run, method }: { run: OptimizationRun, method: string }) {
+  return (
+    <section className="panel stop-panel">
+      <div className="panel-head">
+        <div>
+          <h2>AI route optimization</h2>
+          <p>{method}. Hard limits: vehicle capacity, delivery windows and driver shifts.</p>
+        </div>
+      </div>
+      <DataTable headers={["Stage", "Result"]} rows={aiRows(run)} />
+    </section>
   )
 }
 
@@ -1682,9 +1717,9 @@ function HistoryPage({ date, setDate }: ReportDate) {
           </div>
           {visible.length ? (
             <DataTable
-              headers={["Run", "Saved at", "Trigger", "Vehicles", "Assigned", "Unassigned", ""]}
+              headers={["Run", "Saved at", "Trigger", "Planner method", "Vehicles", "Assigned", "Unassigned", ""]}
               rows={visible.map((run) => [
-                `#${run.id}`, new Date(run.createdAt).toLocaleString(), describeRun(run), run.routes.length,
+                `#${run.id}`, new Date(run.createdAt).toLocaleString(), describeRun(run), run.method, run.routes.length,
                 run.orderCount - run.unassigned.length, run.unassigned.length,
                 <Button ariaLabel={`View plan ${run.id}`} onClick={() => setSelectedId(run.id)}>View</Button>,
               ])}
@@ -1701,6 +1736,12 @@ function HistoryPage({ date, setDate }: ReportDate) {
             <Detail label="Assigned / total" value={`${selected.orderCount - selected.unassigned.length} / ${selected.orderCount}`} />
             <Detail label="Estimated distance" value={`${selected.routes.reduce((sum, route) => sum + route.distanceKm, 0)} km`} />
           </DetailSection>
+          {selected.optimization && (
+            <section className="report-details">
+              <h3>AI pipeline run</h3>
+              <DataTable headers={["Stage", "Result"]} rows={aiRows(selected.optimization)} />
+            </section>
+          )}
           {selected.travelMode === "road" && <RoadAttribution />}
           {selected.previousPlanId && (
             <section className="report-details">
