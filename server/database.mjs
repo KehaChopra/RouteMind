@@ -38,13 +38,15 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
   // Every saved plan carries its DFD 4.7 metrics, priced with the current D1 cost rules.
   // and the affected drivers and customers are notified of new routes and revised ETAs.
   const notifications = prepareNotifications(db)
+  const orders = prepareOrders(db)
   plans.save = (plan) => {
     const previous = plan.previousPlanId ? plans.get(plan.previousPlanId) : plans.latest(plan.date)
     const saved = savePlan({ ...plan, metrics: planMetrics(plan, business.get()) })
     notifications.publish(previous, saved)
+    orders.applyPlan(saved)
     return saved
   }
-  const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans, business, notifications }
+  const stores = { orders, fleet: prepareFleet(db), plans, business, notifications }
   return {
     ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes),
     driverLocations: prepareDriverLocations(db),

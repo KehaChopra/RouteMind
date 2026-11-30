@@ -74,6 +74,7 @@ export function prepareOrders(db) {
     ${pending}
   `)
   const cancel = db.prepare(`UPDATE orders SET status = 'Cancelled' ${pending}`)
+  const assign = db.prepare("UPDATE orders SET status = ?, driver = ? WHERE id = ? AND status IN ('Scheduled', 'Unassigned', 'Exception')")
   const customerUpdate = db.prepare(`
     UPDATE orders SET
       address = COALESCE(?, address),
@@ -96,6 +97,15 @@ export function prepareOrders(db) {
       const address = input.address?.trim() ?? null
       const row = customerUpdate.get(address, address, input.windowStart ?? null, input.windowEnd ?? null, input.note?.trim() ?? null, id)
       return row ? toOrder(row) : null
+    },
+    // Keep each pending order's status and driver in line with the latest saved plan.
+    applyPlan: (plan) => {
+      for (const route of plan.routes) {
+        for (const stop of route.stops) {
+          if (!stop.completedAt) assign.run("Scheduled", route.driverName, Number(stop.orderId.slice(3)))
+        }
+      }
+      for (const item of plan.unassigned) assign.run("Unassigned", "Unassigned", Number(item.orderId.slice(3)))
     },
     cancel: (id) => {
       const row = cancel.get(id)

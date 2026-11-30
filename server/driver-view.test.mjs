@@ -17,6 +17,10 @@ test("a driver can share a location, read route notifications and record a deliv
     const order = addTestOrder(db, date)
     const { plan } = await db.delivery.generate(date, "demo")
     const driverId = plan.routes[0].driverId
+    // Saving a plan marks its orders as scheduled with the assigned driver.
+    const scheduled = db.orders.list().find((item) => item.id === order.id)
+    assert.equal(scheduled.status, "Scheduled")
+    assert.equal(scheduled.driver, plan.routes[0].driverName)
 
     assert.equal((await post(`/drivers/${driverId}/location`, { coordinates: "not a place" })).status, 400)
     assert.equal((await post("/drivers/DRV-99/location", { coordinates: "77.2,28.6" })).status, 404)
