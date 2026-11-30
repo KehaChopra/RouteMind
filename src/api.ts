@@ -20,6 +20,7 @@ export type RoutePlan = {
   travelSource: string
   travelMode?: TravelMode
   orderCount: number
+  depot?: [number, number]
   previousPlanId?: number
   replanned?: boolean
   event?: {
@@ -33,6 +34,8 @@ export type RoutePlan = {
     vehicleId: string
     driverId: string
     driverName: string
+    shiftStart?: string
+    shiftEnd?: string
     capacityKg: number
     loadKg: number
     distanceKm: number
@@ -50,7 +53,7 @@ export type RoutePlan = {
       coordinates?: [number, number]
     }[]
   }[]
-  unassigned: { orderId: string, address: string, reason: string }[]
+  unassigned: { orderId: string, address: string, reason: string, coordinates?: [number, number] }[]
   optimization?: OptimizationRun
   metrics?: PlanMetrics
 }
@@ -96,7 +99,9 @@ export type OptimizationRun = {
     evaluations: number
     clusters: number
     runtimeMs: number
+    history?: [number, number][]
   }
+  scores?: Record<string, number>
   baseline?: { fitness: number, assigned: number, distanceKm: number }
   selected?: { fitness: number, assigned: number, distanceKm: number }
   candidatesChecked?: number

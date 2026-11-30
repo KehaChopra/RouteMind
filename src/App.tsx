@@ -37,6 +37,7 @@ import {
   type VehicleDraft,
 } from "./api"
 import { comparePlans } from "./reporting"
+import { AiStepper, AttentionCard, DeliveryTimeline, KpiCards, RouteMap, placeName } from "./planner-visuals"
 import {
   Driver,
   Order,
@@ -468,7 +469,17 @@ function PlannerPage({ date, setDate }: {
   const [optimizing, setOptimizing] = useState(false)
   const [error, setError] = useState("")
   const [check, setCheck] = useState<PlanningCheck | null>(null)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
   const route = plan?.routes.find((item) => item.vehicleId === selected) ?? plan?.routes[0]
+  const names = new Map([
+    ...(plan?.routes.flatMap((item) => item.stops.map((stop) => [stop.orderId, placeName(stop.address)] as const)) ?? []),
+    ...(plan?.unassigned.map((item) => [item.orderId, placeName(item.address)] as const) ?? []),
+  ])
+  const chooseVan = (vehicleId: string | null) => {
+    setFocus(vehicleId)
+    if (vehicleId) setSelected(vehicleId)
+  }
 
   useEffect(() => {
     if (!date) return
@@ -544,9 +555,25 @@ function PlannerPage({ date, setDate }: {
       {check && <ConstraintCheck check={check} />}
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Loading saved plan…</p>}
-      {optimizing && <p role="status">Building the delivery graph and running the GNN + MIDEA pipeline…</p>}
       {!plan && !loading && !optimizing && !error && (
         <p>{date ? "Select Optimize Routes to create the first plan for this date." : "Choose a planning date."}</p>
+      )}
+      {plan && <KpiCards key={plan.id} plan={plan} />}
+      {(plan || optimizing) && (
+        <div className="rm-grid">
+          {plan ? (
+            <RouteMap focus={focus} hovered={hovered} plan={plan} setFocus={chooseVan} setHovered={setHovered} title="Live route map" />
+          ) : (
+            <section className="panel rm-map-panel rm-map-loading"><p role="status">Building the delivery graph…</p></section>
+          )}
+          <AiStepper method={plan?.method} names={names} optimizing={optimizing} run={optimizing ? undefined : plan?.optimization} />
+        </div>
+      )}
+      {plan && (
+        <div className="rm-grid">
+          <DeliveryTimeline focus={focus} hovered={hovered} plan={plan} setHovered={setHovered} />
+          <AttentionCard plan={plan} setHovered={setHovered} />
+        </div>
       )}
       {plan && (
         <>
@@ -554,7 +581,7 @@ function PlannerPage({ date, setDate }: {
             <section className="panel route-inspector">
               <div className="panel-head">
                 <div>
-                  <h2>Planned routes</h2>
+                  <h2>Route details</h2>
                   <p>{plan.orderCount - plan.unassigned.length} of {plan.orderCount} orders assigned{plan.metrics && ` · ${plan.metrics.distanceKm} km · ${formatCost(plan.metrics)}`}</p>
                 </div>
               </div>
@@ -565,7 +592,7 @@ function PlannerPage({ date, setDate }: {
                     aria-pressed={route?.vehicleId === item.vehicleId}
                     className={`route-row ${route?.vehicleId === item.vehicleId ? "selected" : ""}`}
                     key={item.vehicleId}
-                    onClick={() => setSelected(item.vehicleId)}
+                    onClick={() => chooseVan(item.vehicleId)}
                   >
                     <div className="route-row-top">
                       <div>
@@ -601,18 +628,6 @@ function PlannerPage({ date, setDate }: {
               </section>
             )}
           </div>
-          {plan.optimization && <AiPipelinePanel run={plan.optimization} method={plan.method} />}
-          {plan.unassigned.length > 0 && (
-            <section className="panel">
-              <div className="panel-head">
-                <div><h2>Unassigned orders ({plan.unassigned.length})</h2></div>
-              </div>
-              <DataTable
-                headers={["Order", "Delivery address", "Reason"]}
-                rows={plan.unassigned.map((order) => [order.orderId, order.address, order.reason])}
-              />
-            </section>
-          )}
         </>
       )}
     </div>
@@ -653,20 +668,6 @@ function aiRows(run: OptimizationRun): [string, string][] {
     rows.push(["Constraint check (4.6)", `${run.candidatesChecked} candidate(s) checked · ${run.rejectedCandidates?.length ?? 0} rejected`])
   }
   return rows
-}
-
-function AiPipelinePanel({ run, method }: { run: OptimizationRun, method: string }) {
-  return (
-    <section className="panel stop-panel">
-      <div className="panel-head">
-        <div>
-          <h2>AI route optimization</h2>
-          <p>{method}. Hard limits: vehicle capacity, delivery windows and driver shifts.</p>
-        </div>
-      </div>
-      <DataTable headers={["Stage", "Result"]} rows={aiRows(run)} />
-    </section>
-  )
 }
 
 function DataTable({
@@ -1461,6 +1462,7 @@ function TrackingPage({ date, setDate, goToPlanner, onDelivered }: {
   const route = plan?.routes.find((item) => item.vehicleId === vehicle) ?? plan?.routes[0]
   const next = route?.stops.find((stop) => !stop.completedAt)
   const driverLocation = locations.find((item) => item.driverId === route?.driverId)
+  const [hovered, setHovered] = useState<string | null>(null)
 
   useEffect(() => {
     if (!date) return
@@ -1544,6 +1546,12 @@ function TrackingPage({ date, setDate, goToPlanner, onDelivered }: {
             )}
           </div>
           {plan.travelMode === "road" && <RoadAttribution />}
+          {route && (
+            <div className="rm-grid rm-grid-even">
+              <RouteMap focus={route.vehicleId} hovered={hovered} plan={plan} setFocus={(id) => id && setVehicle(id)} setHovered={setHovered} title="Where each van is going" />
+              <DeliveryTimeline focus={route.vehicleId} hovered={hovered} plan={plan} setHovered={setHovered} />
+            </div>
+          )}
           {route ? (
             <section className="panel stop-panel">
               <div className="panel-head">
