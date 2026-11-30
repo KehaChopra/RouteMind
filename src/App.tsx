@@ -19,8 +19,6 @@ import {
   type DriverDraft,
   type OrderDraft,
   type RoutePlan,
-  type PlannerStrategy,
-  type TravelMode,
   type VehicleDraft,
 } from "./api"
 import { comparePlans } from "./reporting"
@@ -447,17 +445,10 @@ function PlannerPage({ date, setDate }: {
   setDate: (date: string) => void
 }) {
   const [plan, setPlan] = useState<RoutePlan | null>(null)
-  const [strategy, setStrategy] = useState<PlannerStrategy>("greedy")
-  const [travelMode, setTravelMode] = useState<Exclude<TravelMode, "demo">>("coordinates")
   const [selected, setSelected] = useState("")
   const [loading, setLoading] = useState(Boolean(date))
   const [optimizing, setOptimizing] = useState(false)
   const [error, setError] = useState("")
-  const inProgress = Boolean(plan?.event || plan?.routes.some((route) => route.readyAt || route.stops.some((stop) => stop.completedAt)))
-  const settingsChanged = plan && !inProgress && (
-    (plan.travelMode !== undefined && plan.travelMode !== travelMode) ||
-    (plan.method.startsWith("GNN") ? "graph" : "greedy") !== strategy
-  )
   const route = plan?.routes.find((item) => item.vehicleId === selected) ?? plan?.routes[0]
 
   useEffect(() => {
@@ -467,8 +458,6 @@ function PlannerPage({ date, setDate }: {
       .then((saved) => {
         if (controller.signal.aborted) return
         setPlan(saved)
-        if (saved) setStrategy(saved.method.startsWith("GNN") ? "graph" : "greedy")
-        if (saved?.travelMode === "road" || saved?.travelMode === "coordinates") setTravelMode(saved.travelMode)
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Could not load the saved plan. Check that the RouteMind API is running.")
@@ -491,7 +480,7 @@ function PlannerPage({ date, setDate }: {
     setOptimizing(true)
     setError("")
     try {
-      setPlan(plan && !settingsChanged ? await replanRemaining(date, plan.id) : await generatePlan(date, strategy, travelMode))
+      setPlan(plan ? await replanRemaining(date, plan.id) : await generatePlan(date))
       setSelected("")
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not generate a route plan.")
@@ -517,38 +506,20 @@ function PlannerPage({ date, setDate }: {
                 value={date}
               />
             </label>
-            <select aria-label="Travel estimates" className="select"
-              disabled={loading || optimizing || inProgress}
-              onChange={(event) => setTravelMode(event.target.value === "road" ? "road" : "coordinates")}
-              value={travelMode}>
-              <option value="coordinates">Coordinate estimates</option>
-              <option value="road">Road routing</option>
-            </select>
-            <select
-              aria-label="Planning method"
-              className="select"
-              disabled={loading || optimizing || inProgress}
-              onChange={(event) => setStrategy(event.target.value === "graph" ? "graph" : "greedy")}
-              value={strategy}
-            >
-              <option value="greedy">Greedy insertion</option>
-              <option value="graph">GNN-assisted insertion</option>
-            </select>
             <Button disabled={!date || loading || optimizing} onClick={optimize} variant="primary">
               <Icon name="spark" size={16} />
-              {optimizing ? "Optimizing…" : plan && !settingsChanged ? "Replan remaining stops" : "Optimize Routes"}
+              {optimizing ? "Optimizing…" : plan ? "Replan remaining stops" : "Optimize Routes"}
             </Button>
           </>
         }
       />
       <div className="planner-note">
-        <span><Icon name="info" size={15} /> {travelMode === "road"
-          ? "Road routing sends delivery addresses to openrouteservice."
-          : "Coordinate planning estimates straight-line travel at 30 km/h."}</span>
+        <span><Icon name="info" size={15} /> {plan && plan.travelMode !== "road"
+          ? "Replan to use road distances and estimated driving times."
+          : "Plans use estimated driving distances and times."}</span>
         {plan && <strong>Saved plan #{plan.id} · {plan.travelSource}</strong>}
       </div>
       {plan?.travelMode === "road" && <RoadAttribution />}
-      {plan && <p>Replan after adding, editing, or cancelling an order. Completed stops stay in place.</p>}
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Loading saved plan…</p>}
       {optimizing && <p role="status">Calculating travel times and checking route constraints…</p>}
@@ -608,7 +579,6 @@ function PlannerPage({ date, setDate }: {
               </section>
             )}
           </div>
-          {plan.comparison && <PlanComparison comparison={plan.comparison} />}
           {plan.unassigned.length > 0 && (
             <section className="panel">
               <div className="panel-head">
@@ -623,19 +593,6 @@ function PlannerPage({ date, setDate }: {
         </>
       )}
     </div>
-  )
-}
-
-function PlanComparison({ comparison }: { comparison: NonNullable<RoutePlan["comparison"]> }) {
-  return (
-    <section className="panel stop-panel">
-      <div className="panel-head"><div><h2>Planner comparison</h2><p>Both methods used the same orders, fleet and travel times.</p></div></div>
-      <DataTable headers={["Method", "Assigned orders", "Estimated distance"]} rows={comparison.map((result) => [
-        result.method,
-        result.assigned,
-        result.assigned ? `${result.distanceKm} km` : "—",
-      ])} />
-    </section>
   )
 }
 
@@ -787,7 +744,6 @@ function OrderModal({
       await onSave({
         customer: String(fields.get("customer")),
         address: String(fields.get("address")),
-        coordinates: String(fields.get("coordinates") ?? "").trim() || null,
         date: String(fields.get("date")),
         priority: fields.get("priority") as OrderDraft["priority"],
         windowStart: String(fields.get("windowStart")),
@@ -829,13 +785,9 @@ function OrderModal({
               defaultValue={order?.address}
               maxLength={300}
               name="address"
-              placeholder="Street, area, city"
+              placeholder="Street address, city, postal code"
               required
             />
-          </label>
-          <label className="span-2">
-            <span>Longitude, latitude (for coordinate planning)</span>
-            <input defaultValue={order?.coordinates ?? ""} name="coordinates" />
           </label>
           <label>
             <span>Delivery date</span>

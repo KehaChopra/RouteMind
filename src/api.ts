@@ -3,7 +3,7 @@ import type { Driver, Order, Vehicle } from "./data"
 export type OrderDraft = Pick<Order,
   "customer" | "address" | "date" | "priority" | "windowStart" | "windowEnd" |
   "parcelCount" | "loadValue" | "serviceMinutes"
-> & { coordinates?: string | null }
+>
 
 export type DriverDraft = Pick<Driver, "name" | "phone" | "shiftStart" | "shiftEnd">
 export type VehicleDraft = Pick<Vehicle, "type" | "capacity" | "driverId"> & {
@@ -11,7 +11,6 @@ export type VehicleDraft = Pick<Vehicle, "type" | "capacity" | "driverId"> & {
 }
 
 export type TravelMode = "demo" | "road" | "coordinates"
-export type PlannerStrategy = "greedy" | "graph"
 
 export type RoutePlan = {
   id: number
@@ -20,7 +19,6 @@ export type RoutePlan = {
   method: string
   travelSource: string
   travelMode?: TravelMode
-  comparison?: { method: string, assigned: number, distanceKm: number }[]
   orderCount: number
   previousPlanId?: number
   replanned?: boolean
@@ -130,12 +128,12 @@ export function getAnalytics(date: string, signal: AbortSignal) {
   return request<PlanAnalytics | null>(`/api/analytics?date=${encodeURIComponent(date)}`, { signal })
 }
 
-export function generatePlan(date: string, strategy: PlannerStrategy, travelMode: Exclude<TravelMode, "demo">) {
-  return post<RoutePlan>("/api/plans", { date, travelMode, strategy })
+export function generatePlan(date: string) {
+  return post<RoutePlan>("/api/plans", { date, travelMode: "road", strategy: "graph" })
 }
 
 export function replanRemaining(date: string, planId: number) {
-  return post<RoutePlan>("/api/plans/replan", { date, planId })
+  return post<RoutePlan>("/api/plans/replan", { date, planId, travelMode: "road", strategy: "graph" })
 }
 
 export type DeliveryUpdate =

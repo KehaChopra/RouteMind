@@ -51,7 +51,18 @@ test("a delay reassigns a pending delivery while preserving the completed stop a
 })
 
 test("the HTTP workflow handles new addresses, edited windows and cancellation with revised tracking and history", async () => {
-  const db = openDatabase(":memory:", { depotCoordinates: "77.2,28.6" })
+  const roadCalls = []
+  const db = openDatabase(":memory:", {
+    depotCoordinates: "77.2,28.6",
+    roadProvider: async (addresses) => {
+      roadCalls.push(addresses)
+      const keys = [...new Set(addresses.map(addressKey))]
+      const legs = Array.from({ length: keys.length + 1 }, (_, from) =>
+        Array.from({ length: keys.length + 1 }, (_, to) => from === to ? [0, 0] : [2, 5]),
+      )
+      return { snapshot: { addresses: keys, legs } }
+    },
+  })
   const vehicle = addTestVehicle(db)
   const server = createApp(db).listen(0, "127.0.0.1")
   try {
@@ -101,9 +112,17 @@ test("the HTTP workflow handles new addresses, edited windows and cancellation w
     assert.equal(db.plans.loadTravel(revised.id).addresses.includes(addressKey(urgent.address)), true)
     assert.equal((await (await fetch(`${base}/customer-tracking/${token}`)).json()).status, "Cancelled")
     await send("/plans", { date, travelMode: "coordinates" }, 409)
-    await send("/delivery-events", {
+    const afterSecond = await send("/delivery-events", {
       date, planId: revised.id, vehicleId: vehicle.id, type: "delivered", orderId: urgent.id, at: "09:45",
     }, 201)
+    const road = await send("/plans/replan", {
+      date, planId: afterSecond.id, travelMode: "road", strategy: "graph",
+    }, 201)
+    assert.equal(road.travelMode, "road")
+    assert.match(road.method, /^GNN/)
+    assert.deepEqual(road.routes[0].stops.slice(0, 2), afterSecond.routes[0].stops.slice(0, 2))
+    assert.deepEqual(roadCalls, [[first.address, urgent.address, edited.address]])
+    assert.equal(db.plans.loadTravel(road.id).addresses.includes(addressKey(edited.address)), true)
   } finally {
     await new Promise((resolve) => server.close(resolve))
     db.close()

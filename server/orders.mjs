@@ -56,7 +56,8 @@ export function prepareOrders(db) {
   const pending = "WHERE id = ? AND status IN ('Scheduled', 'Unassigned', 'Exception') RETURNING *"
   const update = db.prepare(`
     UPDATE orders SET customer = ?, address = ?, date = ?, priority = ?, windowStart = ?,
-      windowEnd = ?, parcelCount = ?, loadValue = ?, serviceMinutes = ?, coordinates = ?
+      windowEnd = ?, parcelCount = ?, loadValue = ?, serviceMinutes = ?,
+      coordinates = CASE WHEN ? THEN coordinates ELSE ? END
     ${pending}
   `)
   const cancel = db.prepare(`UPDATE orders SET status = 'Cancelled' ${pending}`)
@@ -64,7 +65,8 @@ export function prepareOrders(db) {
     update: (id, input) => {
       const row = update.get(
         input.customer.trim(), input.address.trim(), input.date, input.priority, input.windowStart,
-        input.windowEnd, input.parcelCount, input.loadValue, input.serviceMinutes, input.coordinates ?? null, id,
+        input.windowEnd, input.parcelCount, input.loadValue, input.serviceMinutes,
+        Number(input.coordinates === undefined), input.coordinates ?? null, id,
       )
       return row ? toOrder(row) : null
     },

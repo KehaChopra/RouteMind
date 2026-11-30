@@ -88,11 +88,15 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking }) 
   })
 
   app.post("/api/plans/replan", async (request, response) => {
-    const { date, planId } = request.body ?? {}
+    const { date, planId, travelMode, strategy } = request.body ?? {}
     if (!isDate(date) || !Number.isSafeInteger(planId) || planId < 1) {
       return response.status(400).json({ error: "Select a valid saved plan." })
     }
-    const result = await delivery.replan(date, planId)
+    if ((travelMode !== undefined && travelMode !== "road") ||
+      (strategy !== undefined && strategy !== "graph" && strategy !== "greedy")) {
+      return response.status(400).json({ error: "Select valid replanning settings." })
+    }
+    const result = await delivery.replan(date, planId, { travelMode, strategy })
     response.status(result.status).json(result.plan ?? { error: result.error })
   })
 

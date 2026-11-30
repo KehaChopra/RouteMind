@@ -47,20 +47,13 @@ Keep the API running while using the preview. Run `pnpm test` to check API valid
 
 ## Create your first route plan
 
-1. Set `ROUTEMIND_DEPOT_COORDINATES` to the depot’s longitude and latitude, separated by a comma, before starting the API. In PowerShell, run `$env:ROUTEMIND_DEPOT_COORDINATES = Read-Host "Depot longitude, latitude"` and enter the coordinates when prompted.
-2. Add a driver in **Drivers & Vehicles**, then add a vehicle and select that driver. Add orders for the same date.
-3. Open **Route Planner** and choose a travel mode. **Coordinate estimates** uses the coordinates you entered on each order and estimates straight-line travel at 30 km/h. It works without a provider account or internet access. **Road routing** requires the configuration below.
-4. Click **Optimize Routes**. Select a vehicle to see stops, estimated arrival times, and load. Use **Show stop map** to see an individual stop on OpenStreetMap when internet access is available.
+1. Get an [openrouteservice API key](https://account.heigit.org/) and set `ROUTEMIND_ORS_KEY` in the API process environment. Set `ROUTEMIND_DEPOT_COORDINATES` to the depot’s longitude and latitude, separated by a comma. Restart the API after setting both variables.
+2. Add a driver in **Drivers & Vehicles**, then add a vehicle and select that driver. Add orders for the same date with full delivery addresses, including street, city, and postal code where available.
+3. Open **Route Planner**, select the date, and click **Optimize Routes**. The dashboard uses GNN-assisted insertion and automatically looks up road distances and estimated driving times. Select a vehicle to see its stops, ETAs, and load.
 
-The planner checks total vehicle load, time windows for starting delivery service, service durations, and return to the depot before the shift ends. Oversized orders and other scheduling exceptions appear under **Unassigned orders** with an explanation.
+The planner checks vehicle capacity, delivery windows, service times, and whether drivers can return to the depot before their shifts end. The **Unassigned orders** list explains why any orders could not be scheduled.
 
-## Use road travel estimates
-
-1. Get an [openrouteservice API key](https://account.heigit.org/). Set `ROUTEMIND_ORS_KEY` in the environment of the API process. Keep the key in the API environment.
-2. Set `ROUTEMIND_DEPOT_COORDINATES` to the depot’s longitude and latitude, separated by a comma. Restart the API with both variables set.
-3. Add orders with full addresses, including the street, city, and postal code where available. Select **Road routing** in **Route Planner**, then click **Optimize Routes**. Test with public locations for the course demo. Road mode sends order addresses and coordinates to the routing provider.
-
-Road mode estimates driving distance and duration for up to 20 distinct addresses per plan using the driving-car profile. The planner explains unresolved addresses or missing routes. The initial travel matrix is saved for delivery updates. © openrouteservice.org by HeiGIT · Map data © OpenStreetMap contributors.
+Openrouteservice receives delivery addresses for geocoding and coordinates for road estimates. Each plan supports up to 20 distinct addresses. The saved estimates support delivery updates. © openrouteservice.org by HeiGIT · Map data © OpenStreetMap contributors.
 
 ## Try replanning after a delay
 

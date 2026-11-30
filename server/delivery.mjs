@@ -97,30 +97,32 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
   const isInProgress = (plan) => plan?.event || plan?.routes.some((route) => route.readyAt || route.stops.some((stop) => stop.completedAt))
 
   return {
-    replan: async (date, planId) => {
+    replan: async (date, planId, { travelMode, strategy } = {}) => {
       const previous = plans.latest(date)
       if (!previous || previous.id !== planId) return { status: 409, error: "The plan has changed. Reload it first." }
-      const mode = previous.travelMode ?? "demo"
+      const mode = travelMode ?? previous.travelMode ?? "demo"
       const inputs = planningOrders(date, orders.list())
       const completed = previous.routes.flatMap((route) => route.stops.filter((stop) => stop.completedAt))
       let snapshot
       if (mode !== "demo") {
-        const original = plans.loadTravel(previous.travelPlanId ?? previous.id)
-        if (!original) return { status: 409, error: "The original travel estimates could not be found." }
-        if (mode === "road" && !roadProvider) return { status: 503, error: "Road routing is unavailable. Configure the provider using the README." }
-        // Keep completed addresses available as the starting points for active drivers.
-        const origins = completed.map((stop) => {
-          const index = original.addresses.indexOf(addressKey(stop.address))
-          const coordinates = stop.coordinates ?? (index >= 0 ? original.locations?.[index + 1] : undefined)
-          return { address: stop.address, coordinates: coordinates?.join(",") }
-        })
-        const result = mode === "road"
-          ? await roadProvider([...origins, ...inputs].map((order) => order.address))
-          : coordinateSnapshot(depotCoordinates ?? original.locations?.[0]?.join(","), [...origins, ...inputs])
+        let result
+        if (mode === "road") {
+          if (!roadProvider) return { status: 503, error: "Road routing is unavailable. Configure the provider using the README." }
+          result = await roadProvider([...completed, ...inputs].map((order) => order.address))
+        } else {
+          const original = plans.loadTravel(previous.travelPlanId ?? previous.id)
+          if (!original) return { status: 409, error: "The original travel estimates could not be found." }
+          const origins = completed.map((stop) => {
+            const index = original.addresses.indexOf(addressKey(stop.address))
+            const coordinates = stop.coordinates ?? (index >= 0 ? original.locations?.[index + 1] : undefined)
+            return { address: stop.address, coordinates: coordinates?.join(",") }
+          })
+          result = coordinateSnapshot(depotCoordinates ?? original.locations?.[0]?.join(","), [...origins, ...inputs])
+        }
         if (!result.snapshot) return result
         snapshot = result.snapshot
         const travel = matrixTravel(snapshot, mode)
-        if (origins.some((origin) => travel.find(origin.address) === undefined)) {
+        if (completed.some((stop) => travel.find(stop.address) === undefined)) {
           return { status: 422, error: "Travel estimates for a completed stop are unavailable. The saved plan was kept." }
         }
       }
@@ -131,7 +133,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
           return { status: 409, error: "The plan or its orders changed while loading travel times. Try replanning again." }
         }
         const travel = snapshot ? matrixTravel(snapshot, mode) : demoTravel
-        const revised = buildPlan(date, inputs, fleet.list(), planningTravel(travel), strategyFor(previous), previous.routes)
+        const revised = buildPlan(date, inputs, fleet.list(), planningTravel(travel), strategy ?? strategyFor(previous), previous.routes)
         const plan = plans.save({
           ...revised, ...(snapshot ? { travelMode: mode } : {}), previousPlanId: planId, replanned: true,
         })
