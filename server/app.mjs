@@ -1,4 +1,5 @@
 import express from "express"
+import { validateBusiness } from "./business.mjs"
 import { validateDeliveryEvent } from "./delivery.mjs"
 import { validateDriver, validateVehicle } from "./fleet.mjs"
 import { validateOrder } from "./orders.mjs"
@@ -6,7 +7,7 @@ import { isDate } from "./validation.mjs"
 
 const strategies = new Set(["midea", "graph", "greedy"])
 
-export function createApp({ orders, fleet, plans, delivery, customerTracking }) {
+export function createApp({ orders, fleet, plans, delivery, customerTracking, business }) {
   const app = express()
   app.use(express.json({ limit: "16kb" }))
 
@@ -43,6 +44,14 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking }) 
     const result = /^[A-Za-z0-9_-]{32}$/.test(token) && customerTracking.status(token)
     if (!result) return response.status(404).json({ error: "This tracking link was not found." })
     response.set("Cache-Control", "no-store").json(result)
+  })
+
+  app.get("/api/business", (_request, response) => response.json(business.get()))
+
+  app.put("/api/business", (request, response) => {
+    const error = validateBusiness(request.body)
+    if (error) return response.status(400).json({ error })
+    response.json(business.update(request.body))
   })
 
   app.get("/api/fleet", (_request, response) => response.json(fleet.list()))

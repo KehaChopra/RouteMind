@@ -97,6 +97,7 @@ test("delivery updates persist and a delay changes pending ETAs while preserving
         distanceKm: 8,
         delayCount: 1,
         delayMinutes: 25,
+        metrics: { assigned: 2, currency: "INR", distanceKm: 8, durationMinutes: 69, estimatedCost: 0, unassigned: 1 },
         routes: [{
           vehicleId: route.vehicleId,
           driverName: route.driverName,

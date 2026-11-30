@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite"
+import { createBusinessTable, planMetrics, prepareBusiness } from "./business.mjs"
 import { createCustomerTrackingTable, prepareCustomerTracking } from "./customer-tracking.mjs"
 import { createDeliveryEventsTable, prepareDelivery } from "./delivery.mjs"
 import { createFleetTables, prepareFleet } from "./fleet.mjs"
@@ -18,14 +19,20 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
     if (version < 5) createPlanTravelTable(db)
     if (version < 6) createCustomerTrackingTable(db)
     if (version < 7) db.exec("ALTER TABLE orders ADD COLUMN coordinates TEXT")
-    if (version < 7) db.exec("PRAGMA user_version = 7")
+    if (version < 8) createBusinessTable(db)
+    if (version < 8) db.exec("PRAGMA user_version = 8")
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
     db.close()
     throw error
   }
-  const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans: preparePlans(db) }
+  const business = prepareBusiness(db)
+  const plans = preparePlans(db)
+  const savePlan = plans.save
+  // Every saved plan carries its DFD 4.7 metrics, priced with the current D1 cost rules.
+  plans.save = (plan) => savePlan({ ...plan, metrics: planMetrics(plan, business.get()) })
+  const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans, business }
   return {
     ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes),
     customerTracking: prepareCustomerTracking(db, stores.plans), close: () => db.close(),

@@ -65,6 +65,7 @@ export function preparePlans(db) {
         unassigned: plan.unassigned.length,
         distanceKm: Number(routes.reduce((sum, route) => sum + route.distanceKm, 0).toFixed(3)),
         ...delays.get(date, plan.id),
+        metrics: plan.metrics ?? null,
         routes,
       }
     },

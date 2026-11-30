@@ -52,6 +52,36 @@ export type RoutePlan = {
   }[]
   unassigned: { orderId: string, address: string, reason: string }[]
   optimization?: OptimizationRun
+  metrics?: PlanMetrics
+}
+
+export type PlanMetrics = {
+  distanceKm: number
+  durationMinutes: number
+  assigned: number
+  unassigned: number
+  estimatedCost: number
+  currency: string
+}
+
+export type Business = {
+  name: string
+  contactName: string
+  phone: string
+  email: string
+  depotAddress: string
+  currency: string
+  costPerKm: number
+  costPerHour: number
+  updatedAt: string | null
+}
+
+export function getBusiness(signal: AbortSignal) {
+  return request<Business>("/api/business", { signal })
+}
+
+export function saveBusiness(business: Omit<Business, "updatedAt">) {
+  return post<Business>("/api/business", business, "PUT")
 }
 
 export type OptimizationRun = {
@@ -83,6 +113,7 @@ export type PlanAnalytics = {
   distanceKm: number
   delayCount: number
   delayMinutes: number
+  metrics: PlanMetrics | null
   routes: {
     vehicleId: string
     driverName: string

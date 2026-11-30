@@ -7,6 +7,9 @@ import {
   createVehicle,
   generatePlan,
   getAnalytics,
+  getBusiness,
+  saveBusiness,
+  type Business,
   getCustomerTracking,
   getLatestPlan,
   listFleet,
@@ -29,7 +32,7 @@ import {
   Vehicle,
 } from "./data"
 
-type Page = "overview" | "planner" | "orders" | "fleet" | "tracking" | "analytics" | "history" | "customer"
+type Page = "overview" | "planner" | "orders" | "fleet" | "tracking" | "analytics" | "history" | "settings" | "customer"
 
 type IconName = "analytics" | "bell" | "calendar" | "check" | "chevron" | "clock" | "close" | "download" | "edit" | "fleet" | "history" | "info" | "locate" | "map" | "menu" | "minus" | "orders" | "overview" | "plus" | "route" | "save" | "search" | "settings" | "spark" | "tracking" | "truck" | "user" | "warning"
 
@@ -226,6 +229,7 @@ const pageTitles: Record<Page, string> = {
   tracking: "Live Tracking",
   analytics: "Analytics",
   history: "Optimization History",
+  settings: "Settings",
   customer: "Delivery status",
 }
 
@@ -248,7 +252,7 @@ const navGroups: {
     label: "Management",
     items: [
       { page: "history", label: "Optimization History", icon: "history" },
-
+      { page: "settings", label: "Settings", icon: "settings" },
     ],
   },
 ]
@@ -534,7 +538,7 @@ function PlannerPage({ date, setDate }: {
               <div className="panel-head">
                 <div>
                   <h2>Planned routes</h2>
-                  <p>{plan.orderCount - plan.unassigned.length} of {plan.orderCount} orders assigned</p>
+                  <p>{plan.orderCount - plan.unassigned.length} of {plan.orderCount} orders assigned{plan.metrics && ` · ${plan.metrics.distanceKm} km · ${formatCost(plan.metrics)}`}</p>
                 </div>
               </div>
               <div className="route-card-list">
@@ -1639,6 +1643,13 @@ function AnalyticsPage({ date, setDate }: ReportDate) {
               <strong>{data.delayCount}</strong>
               <small>{data.delayMinutes} minutes reported</small>
             </div>
+            {data.metrics && (
+              <div>
+                <span>Estimated cost</span>
+                <strong>{formatCost(data.metrics)}</strong>
+                <small>{data.metrics.durationMinutes} min planned · from Settings cost rules</small>
+              </div>
+            )}
           </div>
           <section className="panel">
             <div className="panel-head">
@@ -1658,6 +1669,101 @@ function AnalyticsPage({ date, setDate }: ReportDate) {
             ) : <p className="report-empty">No vehicles have assigned stops.</p>}
           </section>
         </>
+      )}
+    </div>
+  )
+}
+
+function formatCost(metrics: { estimatedCost: number, currency: string }) {
+  return `${metrics.currency} ${metrics.estimatedCost.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+}
+
+function SettingsPage() {
+  const [business, setBusiness] = useState<Business | null>(null)
+  const [error, setError] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    getBusiness(controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setBusiness(result) })
+      .catch(() => { if (!controller.signal.aborted) setError("Could not load business settings. Check that the RouteMind API is running.") })
+    return () => controller.abort()
+  }, [])
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setSaving(true)
+    setSaved(false)
+    setError("")
+    try {
+      setBusiness(await saveBusiness({
+        name: String(fields.get("name")),
+        contactName: String(fields.get("contactName")),
+        phone: String(fields.get("phone")),
+        email: String(fields.get("email")),
+        depotAddress: String(fields.get("depotAddress")),
+        currency: String(fields.get("currency")).trim().toUpperCase(),
+        costPerKm: Number(fields.get("costPerKm")),
+        costPerHour: Number(fields.get("costPerHour")),
+      }))
+      setSaved(true)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save business settings.")
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="page">
+      <PageHeader title="Settings" subtitle="Business profile and the cost rules used to price route plans." />
+      {!business && !error && <p role="status">Loading settings…</p>}
+      {error && <p role="alert">{error}</p>}
+      {business && (
+        <section className="panel settings-panel">
+          <form className="form" onSubmit={submit}>
+            <div className="form-grid">
+              <label className="span-2">
+                <span>Business name *</span>
+                <input defaultValue={business.name} maxLength={120} name="name" placeholder="e.g. Khurana Foods" required />
+              </label>
+              <label>
+                <span>Contact name</span>
+                <input defaultValue={business.contactName} maxLength={120} name="contactName" />
+              </label>
+              <label>
+                <span>Phone</span>
+                <input defaultValue={business.phone} maxLength={40} name="phone" />
+              </label>
+              <label className="span-2">
+                <span>Email</span>
+                <input defaultValue={business.email} maxLength={160} name="email" type="email" />
+              </label>
+              <label className="span-2">
+                <span>Depot address</span>
+                <input defaultValue={business.depotAddress} maxLength={300} name="depotAddress" placeholder="Street address, city, postal code" />
+              </label>
+              <label>
+                <span>Currency</span>
+                <input defaultValue={business.currency} maxLength={3} name="currency" pattern="[A-Za-z]{3}" required />
+              </label>
+              <span />
+              <label>
+                <span>Cost per km</span>
+                <input defaultValue={business.costPerKm} min="0" name="costPerKm" required step="0.01" type="number" />
+              </label>
+              <label>
+                <span>Cost per driver hour</span>
+                <input defaultValue={business.costPerHour} min="0" name="costPerHour" required step="0.01" type="number" />
+              </label>
+            </div>
+            <p className="settings-note">New plans use these rates to estimate cost: distance × cost per km + planned driving and service time × cost per hour.</p>
+            {saved && <p role="status">Settings saved.</p>}
+            <div className="modal-actions">
+              <Button disabled={saving} type="submit" variant="primary">{saving ? "Saving…" : "Save settings"}</Button>
+            </div>
+          </form>
+        </section>
       )}
     </div>
   )
@@ -1735,6 +1841,7 @@ function HistoryPage({ date, setDate }: ReportDate) {
             <Detail label="Travel data" value={selected.travelSource} />
             <Detail label="Assigned / total" value={`${selected.orderCount - selected.unassigned.length} / ${selected.orderCount}`} />
             <Detail label="Estimated distance" value={`${selected.routes.reduce((sum, route) => sum + route.distanceKm, 0)} km`} />
+            {selected.metrics && <Detail label="Estimated cost" value={formatCost(selected.metrics)} />}
           </DetailSection>
           {selected.optimization && (
             <section className="report-details">
@@ -1965,6 +2072,7 @@ function DispatcherApp() {
             />}
           {page === "analytics" && <AnalyticsPage date={date} setDate={setDate} />}
           {page === "history" && <HistoryPage date={date} setDate={setDate} />}
+          {page === "settings" && <SettingsPage />}
         </div>
       </main>
     </div>
