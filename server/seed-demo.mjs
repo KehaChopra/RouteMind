@@ -30,7 +30,7 @@ try {
       windowStart: "09:30", windowEnd: "10:30", parcelCount: 2, loadValue: 20, serviceMinutes: 10,
     })
     db.orders.create({
-      customer: "India Gate Kiosk", address: "India Gate, Kartavya Path, New Delhi 110001", date, priority: "Standard",
+      customer: "India Gate Kiosk", address: "India Gate, New Delhi 110001", date, priority: "Standard",
       windowStart: "10:00", windowEnd: "11:30", parcelCount: 1, loadValue: 15, serviceMinutes: 10,
     })
     console.log(`Demo data for ${date} saved to ${filename}`)
