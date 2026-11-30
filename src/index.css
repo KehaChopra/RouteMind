@@ -2604,3 +2604,13 @@ td strong {
 .notify-panel li p {
   font-size: 13px;
 }
+
+.status-ready,
+.status-warnings,
+.status-issues-found {
+  white-space: nowrap;
+}
+
+.status-issues-found {
+  color: #9b3d33;
+}

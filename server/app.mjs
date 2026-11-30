@@ -1,5 +1,6 @@
 import express from "express"
 import { validateBusiness } from "./business.mjs"
+import { validatePlanningInputs } from "./constraints.mjs"
 import { validateDeliveryEvent } from "./delivery.mjs"
 import { validateDriver, validateVehicle } from "./fleet.mjs"
 import { validateCustomerUpdate, validateOrder } from "./orders.mjs"
@@ -108,6 +109,12 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking, bu
     const { date } = request.query
     if (!isDate(date)) return response.status(400).json({ error: "Enter a valid planning date." })
     response.json(plans.list(date))
+  })
+
+  app.get("/api/plans/validate", (request, response) => {
+    const { date } = request.query
+    if (!isDate(date)) return response.status(400).json({ error: "Enter a valid planning date." })
+    response.json(validatePlanningInputs(date, orders.list(), fleet.list()))
   })
 
   app.get("/api/analytics", (request, response) => {

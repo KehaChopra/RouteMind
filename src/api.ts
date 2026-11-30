@@ -179,6 +179,20 @@ export function getAnalytics(date: string, signal: AbortSignal) {
   return request<PlanAnalytics | null>(`/api/analytics?date=${encodeURIComponent(date)}`, { signal })
 }
 
+export type PlanningCheck = {
+  date: string
+  orders: number
+  vehicles: number
+  totalLoadKg: number
+  totalCapacityKg: number
+  valid: boolean
+  issues: { level: "error" | "warning", orderId?: string, message: string }[]
+}
+
+export function validatePlanning(date: string, signal: AbortSignal) {
+  return request<PlanningCheck>(`/api/plans/validate?date=${encodeURIComponent(date)}`, { signal })
+}
+
 export function generatePlan(date: string) {
   return post<RoutePlan>("/api/plans", { date, travelMode: "road", strategy: "midea" })
 }

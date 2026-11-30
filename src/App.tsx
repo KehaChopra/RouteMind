@@ -8,6 +8,8 @@ import {
   generatePlan,
   getAnalytics,
   getBusiness,
+  validatePlanning,
+  type PlanningCheck,
   listNotifications,
   listDriverNotifications,
   listDriverLocations,
@@ -465,11 +467,13 @@ function PlannerPage({ date, setDate }: {
   const [loading, setLoading] = useState(Boolean(date))
   const [optimizing, setOptimizing] = useState(false)
   const [error, setError] = useState("")
+  const [check, setCheck] = useState<PlanningCheck | null>(null)
   const route = plan?.routes.find((item) => item.vehicleId === selected) ?? plan?.routes[0]
 
   useEffect(() => {
     if (!date) return
     const controller = new AbortController()
+    validatePlanning(date, controller.signal).then((result) => { if (!controller.signal.aborted) setCheck(result) }).catch(() => {})
     getLatestPlan(date, controller.signal)
       .then((saved) => {
         if (controller.signal.aborted) return
@@ -480,11 +484,12 @@ function PlannerPage({ date, setDate }: {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [date])
+  }, [date, plan?.id])
 
   const changeDate = (nextDate: string) => {
     if (nextDate === date) return
     setPlan(null)
+    setCheck(null)
     setSelected("")
     setError("")
     setLoading(Boolean(nextDate))
@@ -536,9 +541,10 @@ function PlannerPage({ date, setDate }: {
         {plan && <strong>Saved plan #{plan.id} · {plan.travelSource}</strong>}
       </div>
       {plan?.travelMode === "road" && <RoadAttribution />}
+      {check && <ConstraintCheck check={check} />}
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Loading saved plan…</p>}
-      {optimizing && <p role="status">Calculating travel times and checking route constraints…</p>}
+      {optimizing && <p role="status">Building the delivery graph and running the GNN + MIDEA pipeline…</p>}
       {!plan && !loading && !optimizing && !error && (
         <p>{date ? "Select Optimize Routes to create the first plan for this date." : "Choose a planning date."}</p>
       )}
@@ -610,6 +616,23 @@ function PlannerPage({ date, setDate }: {
         </>
       )}
     </div>
+  )
+}
+
+function ConstraintCheck({ check }: { check: PlanningCheck }) {
+  return (
+    <section className="panel stop-panel">
+      <div className="panel-head">
+        <div>
+          <h2>Constraint validation</h2>
+          <p>{check.orders} pending orders · {check.vehicles} available vehicle(s) · load {check.totalLoadKg} / {check.totalCapacityKg} kg</p>
+        </div>
+        <Status value={check.valid ? (check.issues.length ? "Warnings" : "Ready") : "Issues found"} />
+      </div>
+      {check.issues.length > 0 && (
+        <DataTable headers={["Level", "Issue"]} rows={check.issues.map((issue) => [issue.level === "error" ? "Error" : "Warning", issue.message])} />
+      )}
+    </section>
   )
 }
 
