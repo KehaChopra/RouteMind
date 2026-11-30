@@ -37,7 +37,8 @@ import {
   type VehicleDraft,
 } from "./api"
 import { comparePlans } from "./reporting"
-import { AiStepper, AttentionCard, DeliveryTimeline, KpiCards, RouteMap, placeName } from "./planner-visuals"
+import { AiStepper, AttentionCard, DeliveryTimeline, KpiCards, RouteMap, placeName, routeColors } from "./planner-visuals"
+import { BarList, Donut, Hero, ProgressTracker, Sparkline, StatCards } from "./page-visuals"
 import {
   Driver,
   Order,
@@ -390,34 +391,90 @@ function OverviewPage({ date, setDate, orders, ordersLoading, ordersError, goTo 
   goTo: (page: Page) => void
 }) {
   const { data: plan, loading, error, retry } = useDatedReport(date, getLatestPlan)
-  const datedOrders = orders.filter((order) => order.date === date)
-  const completed = datedOrders.filter((order) => order.status === "Delivered").length
+  const [business, setBusiness] = useState("")
+  const [focus, setFocus] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    getBusiness(controller.signal).then((result) => { if (!controller.signal.aborted) setBusiness(result.name) }).catch(() => {})
+    return () => controller.abort()
+  }, [])
+  const datedOrders = orders.filter((order) => order.date === date && order.status !== "Cancelled")
+  const delivered = datedOrders.filter((order) => order.status === "Delivered").length
+  const activeRoutes = plan?.routes.filter((route) => route.stops.length) ?? []
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"
+  const upcoming = activeRoutes
+    .flatMap((route, index) => route.stops.filter((stop) => !stop.completedAt).map((stop) => ({ stop, route, color: routeColors[index % routeColors.length] })))
+    .sort((a, b) => a.stop.eta.localeCompare(b.stop.eta))
+    .slice(0, 6)
+  const customers = new Map(orders.map((order) => [order.id, order]))
   return (
     <div className="page">
-      <PageHeader title="Overview" subtitle="Orders and the latest route plan for your selected date."
+      <PageHeader title="Overview" subtitle="Today's deliveries, routes and anything that needs your attention."
         actions={<ReportDatePicker date={date} setDate={setDate} />} />
+      <Hero
+        subtitle={plan
+          ? `${datedOrders.length} orders · ${activeRoutes.length} van${activeRoutes.length === 1 ? "" : "s"} on the road · plan #${plan.id} by ${plan.method}`
+          : datedOrders.length ? `${datedOrders.length} orders are waiting. Run the AI planner to build today's routes.` : "No orders for this date yet. Add orders to start planning."}
+        title={`${greeting}${business ? `, ${business}` : ""} 👋`}
+      >
+        <Button onClick={() => goTo("planner")} variant="primary"><Icon name="spark" size={16} />{plan ? "Open Route Planner" : "Plan today's routes"}</Button>
+        <Button onClick={() => goTo("tracking")}><Icon name="tracking" size={16} />Live Tracking</Button>
+      </Hero>
       {(loading || ordersLoading) && <p role="status">Loading overview…</p>}
       {error && <div><p role="alert">{error}</p><Button onClick={retry}>Retry plan</Button></div>}
       {ordersError && <p role="alert">{ordersError}</p>}
-      {!loading && !ordersLoading && (
-        <div className="analytic-metrics">
-          <div><span>Orders</span><strong>{ordersError ? "—" : datedOrders.length}</strong></div>
-          <div><span>Completed</span><strong>{ordersError ? "—" : completed}</strong></div>
-          <div><span>Planned routes</span><strong>{plan?.routes.length ?? (error ? "—" : 0)}</strong></div>
-          <div><span>Unassigned in latest plan</span><strong>{plan?.unassigned.length ?? "—"}</strong></div>
-        </div>
+      {!loading && !ordersLoading && !ordersError && (
+        <StatCards stats={[
+          { icon: "📦", label: "Orders today", value: datedOrders.length, note: `${datedOrders.filter((order) => order.priority === "High").length} high priority` },
+          { icon: "✅", label: "Delivered", value: delivered, suffix: ` / ${datedOrders.length}`, tint: "#e3efdf",
+            badge: datedOrders.length ? { text: `${Math.round(delivered / datedOrders.length * 100)}% complete`, tone: "good" } : undefined },
+          { icon: "🚚", label: "Vans on the road", value: activeRoutes.length, suffix: plan ? ` / ${plan.routes.length}` : "", tint: "#eaf0f4" },
+          { icon: "🛣️", label: "Planned distance", value: plan?.metrics?.distanceKm ?? 0, decimals: 1, suffix: " km", tint: "#f6efe0",
+            note: plan?.metrics ? `≈ ${formatCost(plan.metrics)} estimated` : "No plan yet" },
+        ]} />
       )}
-      <section className="panel">
-        <div className="panel-head">
-          <div><h2>Delivery plan</h2><p>{plan ? `Saved plan #${plan.id}` : "Create a plan when orders and vehicles are ready."}</p></div>
-          <Button onClick={() => goTo("planner")}>Open Route Planner</Button>
-        </div>
-        {plan?.routes.length ? (
-          <DataTable headers={["Vehicle", "Driver", "Completed", "Stops"]} rows={plan.routes.map((route) => [
-            route.vehicleId, route.driverName, route.stops.filter((stop) => stop.completedAt).length, route.stops.length,
-          ])} />
-        ) : <p className="report-empty">No routes assigned for this date.</p>}
-      </section>
+      {plan && (
+        <>
+          <div className="rm-grid">
+            <RouteMap focus={focus} hovered={hovered} plan={plan} setFocus={setFocus} setHovered={setHovered} title="Today's delivery network" />
+            <AttentionCard plan={plan} setHovered={setHovered} />
+          </div>
+          <div className="rm-grid">
+            <section className="panel">
+              <div className="panel-head">
+                <div><h2>Upcoming deliveries</h2><p>Next pending stops across all vans</p></div>
+                <Button onClick={() => goTo("tracking")}>View tracking</Button>
+              </div>
+              <div className="rm-upcoming">
+                {upcoming.length === 0 && <p className="rm-all-good">✓ Every planned stop has been delivered.</p>}
+                {upcoming.map(({ stop, route, color }) => (
+                  <div className={`rm-upcoming-row ${hovered === stop.orderId ? "hot" : ""}`} key={stop.orderId}
+                    onMouseEnter={() => setHovered(stop.orderId)} onMouseLeave={() => setHovered(null)}>
+                    <time>{stop.eta}</time>
+                    <div>
+                      <b>{customers.get(stop.orderId)?.customer ?? placeName(stop.address)}</b>
+                      <small>{stop.address}</small>
+                    </div>
+                    <span className="rm-van-tag" style={{ color, borderColor: color }}>{route.driverName.split(" ")[0]}</span>
+                    {customers.get(stop.orderId)?.priority === "High" && <span className="rm-pill high">High</span>}
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><div><h2>Van progress</h2><p>Delivered stops out of planned stops</p></div></div>
+              <BarList unit="" items={activeRoutes.map((route) => ({
+                label: `${route.driverName} · ${route.vehicleId}`,
+                value: route.stops.filter((stop) => stop.completedAt).length,
+                detail: `of ${route.stops.length} stops · ${route.loadKg}/${route.capacityKg} kg`,
+                color: routeColors[plan.routes.indexOf(route) % routeColors.length],
+              }))} max={Math.max(1, ...activeRoutes.map((route) => route.stops.length))} />
+            </section>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -986,26 +1043,15 @@ function OrdersPage({
           {saved}
         </div>
       )}
-      <div className="order-counts">
-        {[
-          ["All orders", orders.length],
-          ["Scheduled", orders.filter((o) => o.status === "Scheduled").length],
-          [
-            "In progress",
-            orders.filter((o) => o.status === "In transit").length,
-          ],
-          [
-            "Needs attention",
-            orders.filter((o) => ["Exception", "Unassigned"].includes(o.status))
-              .length,
-          ],
-        ].map(([label, count], i) => (
-          <div className={i === 3 ? "attention" : ""} key={label}>
-            <span>{label}</span>
-            <strong>{count}</strong>
-          </div>
-        ))}
-      </div>
+      <StatCards stats={[
+        { icon: "📋", label: "All orders", value: orders.length, active: status === "All statuses", onClick: () => setStatus("All statuses") },
+        { icon: "🗓️", label: "Scheduled", value: orders.filter((o) => o.status === "Scheduled").length, tint: "#eaf0f4",
+          active: status === "Scheduled", onClick: () => setStatus("Scheduled") },
+        { icon: "✅", label: "Delivered", value: orders.filter((o) => o.status === "Delivered").length, tint: "#e3efdf",
+          active: status === "Delivered", onClick: () => setStatus("Delivered") },
+        { icon: "⚠️", label: "Needs attention", value: orders.filter((o) => ["Exception", "Unassigned"].includes(o.status)).length, tint: "#f8e7e3",
+          note: "Unassigned or exceptions", active: status === "Unassigned", onClick: () => setStatus("Unassigned") },
+      ]} />
       <section className="panel table-panel">
         <div className="filter-bar">
           <label className="search-input">
@@ -1198,6 +1244,7 @@ function AddFleetModal({
 }
 
 function FleetPage({
+  date,
   drivers,
   setDrivers,
   vehicles,
@@ -1206,6 +1253,7 @@ function FleetPage({
   loadError,
   onRetry,
 }: {
+  date: string
   drivers: Driver[]
   setDrivers: React.Dispatch<React.SetStateAction<Driver[]>>
   vehicles: Vehicle[]
@@ -1217,6 +1265,17 @@ function FleetPage({
   const [tab, setTab] = useState<"Drivers" | "Vehicles">("Drivers")
   const [selected, setSelected] = useState<Driver | Vehicle | null>(null)
   const [adding, setAdding] = useState(false)
+  // Route, progress and on-route status come from today's latest plan.
+  const { data: plan } = useDatedReport(date, getLatestPlan)
+  const routeOf = new Map(plan?.routes.map((route) => [route.driverId, route]) ?? [])
+  const progress = (id: string) => {
+    const route = routeOf.get(id)
+    const total = route?.stops.length ?? 0
+    const done = route?.stops.filter((stop) => stop.completedAt).length ?? 0
+    return { route, total, done, onRoute: total > done }
+  }
+  const driverStatus = (d: Driver) => progress(d.id).onRoute ? "On route" : d.status
+  const loadOf = (v: Vehicle) => plan?.routes.find((route) => route.vehicleId === v.id)?.loadKg ?? v.load
   return (
     <div className="page">
       <PageHeader
@@ -1250,55 +1309,23 @@ function FleetPage({
           Vehicles <span>{vehicles.length}</span>
         </button>
       </div>
-      <div className="fleet-summary">
-        {tab === "Drivers" ? (
-          <>
-            <div>
-              <span>On route</span>
-              <strong>{drivers.filter((driver) => driver.status === "On route").length}</strong>
-            </div>
-            <div>
-              <span>Available</span>
-              <strong>
-                {drivers.filter((d) => d.status === "Available").length}
-              </strong>
-            </div>
-            <div>
-              <span>Deliveries assigned</span>
-              <strong>{drivers.reduce((total, driver) => total + driver.assigned, 0)}</strong>
-            </div>
-            <div>
-              <span>Completed today</span>
-              <strong>{drivers.reduce((total, driver) => total + driver.completed, 0)}</strong>
-            </div>
-          </>
-        ) : (
-          <>
-            <div>
-              <span>In service</span>
-              <strong>
-                {vehicles.filter((v) => v.status === "In service").length}
-              </strong>
-            </div>
-            <div>
-              <span>Available</span>
-              <strong>
-                {vehicles.filter((v) => v.status === "Available").length}
-              </strong>
-            </div>
-            <div>
-              <span>Maintenance</span>
-              <strong>
-                {vehicles.filter((v) => v.status === "Maintenance").length}
-              </strong>
-            </div>
-            <div>
-              <span>Total capacity</span>
-              <strong>{vehicles.reduce((a, v) => a + v.capacity, 0)} kg</strong>
-            </div>
-          </>
-        )}
-      </div>
+      {tab === "Drivers" ? (
+        <StatCards stats={[
+          { icon: "🧑‍✈️", label: "Drivers", value: drivers.length },
+          { icon: "🟢", label: "Available", value: drivers.filter((d) => driverStatus(d) === "Available").length, tint: "#e3efdf" },
+          { icon: "🚚", label: "On route", value: drivers.filter((d) => driverStatus(d) === "On route").length, tint: "#eaf0f4" },
+          { icon: "✅", label: "Delivered today", value: drivers.reduce((total, d) => total + progress(d.id).done, 0),
+            suffix: ` / ${drivers.reduce((total, d) => total + progress(d.id).total, 0)}`, tint: "#f6efe0" },
+        ]} />
+      ) : (
+        <StatCards stats={[
+          { icon: "🚐", label: "Vehicles", value: vehicles.length },
+          { icon: "🟢", label: "Available", value: vehicles.filter((v) => v.status === "Available").length, tint: "#e3efdf" },
+          { icon: "🔧", label: "Maintenance", value: vehicles.filter((v) => v.status === "Maintenance").length, tint: "#f8e7e3" },
+          { icon: "⚖️", label: "Total capacity", value: vehicles.reduce((total, v) => total + v.capacity, 0), suffix: " kg", tint: "#f6efe0",
+            note: `Largest van ${Math.max(0, ...vehicles.map((v) => v.capacity))} kg` },
+        ]} />
+      )}
       <section className="panel table-panel">
         {tab === "Drivers" ? (
           <DataTable
@@ -1317,17 +1344,17 @@ function FleetPage({
                 <span className="avatar">{d.initials}</span>
                 <strong>{d.name}</strong>
               </div>,
-              <Status value={d.status} />,
-              d.route,
+              <Status value={driverStatus(d)} />,
+              progress(d.id).route ? `${progress(d.id).route!.vehicleId} · ${progress(d.id).total} stops` : "Not assigned",
               <div className="inline-progress">
                 <span>
-                  {d.completed}/{d.assigned || 0}
+                  {progress(d.id).done}/{progress(d.id).total}
                 </span>
                 <div>
                   <i
                     style={{
                       width: `${
-                        d.assigned ? (d.completed / d.assigned) * 100 : 0
+                        progress(d.id).total ? (progress(d.id).done / progress(d.id).total) * 100 : 0
                       }%`,
                     }}
                   />
@@ -1358,10 +1385,11 @@ function FleetPage({
               <strong>{v.id}</strong>,
               v.type,
               `${v.capacity} kg`,
-              <div className="vehicle-load">
-                <span>{v.load} kg</span>
+              <div className="rm-capacity">
+                <span>{loadOf(v)} / {v.capacity} kg</span>
                 <div>
-                  <i style={{ width: `${(v.load / v.capacity) * 100}%` }} />
+                  <i className={loadOf(v) / v.capacity > 0.9 ? "full" : loadOf(v) / v.capacity > 0.6 ? "busy" : ""}
+                    style={{ width: `${Math.min(100, (loadOf(v) / v.capacity) * 100)}%` }} />
                 </div>
               </div>,
               <Status value={v.status} />,
@@ -1633,6 +1661,8 @@ function DriverView({ driver, date, setDate }: { driver: Driver, date: string, s
   const [request, setRequest] = useState(0)
   const route = plan?.routes.find((item) => item.driverId === driver.id)
   const next = route?.stops.find((stop) => !stop.completedAt)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const doneCount = route?.stops.filter((stop) => stop.completedAt).length ?? 0
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1688,6 +1718,35 @@ function DriverView({ driver, date, setDate }: { driver: Driver, date: string, s
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       {!loading && !route && <p>No route is assigned to you for {date || "this date"}.</p>}
+      {route && plan && (
+        <div className="rm-grid rm-grid-even">
+          <section className="rm-next">
+            <div className="rm-next-top">
+              <span>{next ? "Next stop" : "Route complete"}</span>
+              <b>{doneCount} / {route.stops.length} delivered</b>
+            </div>
+            <div className="rm-next-progress"><i style={{ width: `${route.stops.length ? doneCount / route.stops.length * 100 : 0}%` }} /></div>
+            {next ? (
+              <>
+                <h2>{placeName(next.address)}</h2>
+                <p>{next.address} · {next.orderId}</p>
+                <div className="rm-next-facts">
+                  <div><small>Arrive by</small><strong>{next.eta}</strong></div>
+                  <div><small>Customer window</small><strong>{next.window}</strong></div>
+                  <div><small>Load</small><strong>{next.loadKg} kg</strong></div>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>All stops delivered 🎉</h2>
+                <p>{route.returnAt ? `Head back to the depot by ${route.returnAt}.` : "Head back to the depot."}</p>
+              </>
+            )}
+            <div className="rm-next-foot">{route.vehicleId} · {route.loadKg}/{route.capacityKg} kg · {route.distanceKm} km today</div>
+          </section>
+          <RouteMap focus={route.vehicleId} hovered={hovered} plan={plan} setFocus={() => {}} setHovered={setHovered} title="Your route" filter={false} />
+        </div>
+      )}
       {route && plan && (
         <section className="panel stop-panel">
           <div className="panel-head">
@@ -1826,11 +1885,17 @@ function useDatedReport<T>(date: string, load: (date: string, signal: AbortSigna
 
 function AnalyticsPage({ date, setDate }: ReportDate) {
   const { data, loading, error, retry } = useDatedReport(date, getAnalytics)
+  const { data: runs } = useDatedReport(date, listPlans)
+  const latest = runs?.[0]
+  const aiPlan = runs?.find((run) => run.optimization?.stats && run.optimization.baseline && run.optimization.selected)
+  const aiRun = aiPlan?.optimization
+  const aiPlanId = aiPlan?.id
+  const saved = aiRun ? Number((aiRun.baseline!.distanceKm - aiRun.selected!.distanceKm).toFixed(2)) : 0
   return (
     <div className="page">
       <PageHeader
         title="Analytics"
-        subtitle="Delivery outcomes and reported delays for the latest saved plan."
+        subtitle="Delivery outcomes, AI impact and van usage for the latest saved plan."
         actions={<ReportDatePicker date={date} setDate={setDate} />}
       />
       {loading && <p role="status">Loading analytics…</p>}
@@ -1840,42 +1905,60 @@ function AnalyticsPage({ date, setDate }: ReportDate) {
       {data && (
         <>
           {data.travelMode === "road" && <RoadAttribution />}
-          <div className="analytic-metrics">
-            <div>
-              <span>Completed</span>
-              <strong>{data.completed}</strong>
-              <small>Of {data.orderCount} orders in plan #{data.planId}</small>
-            </div>
-            <div>
-              <span>Pending</span>
-              <strong>{data.pending}</strong>
-              <small>Still assigned to a vehicle</small>
-            </div>
-            <div>
-              <span>Unassigned</span>
-              <strong>{data.unassigned}</strong>
-              <small>Orders awaiting review</small>
-            </div>
-            <div>
-              <span>Reported delays</span>
-              <strong>{data.delayCount}</strong>
-              <small>{data.delayMinutes} minutes reported</small>
-            </div>
-            {data.metrics && (
-              <div>
-                <span>Estimated cost</span>
-                <strong>{formatCost(data.metrics)}</strong>
-                <small>{data.metrics.durationMinutes} min planned · from Settings cost rules</small>
-              </div>
-            )}
+          <StatCards stats={[
+            { icon: "✅", label: "Delivered", value: data.completed, suffix: ` / ${data.orderCount}`, tint: "#e3efdf", note: `Plan #${data.planId}` },
+            { icon: "🕒", label: "Pending", value: data.pending, tint: "#eaf0f4", note: "Still on a van" },
+            { icon: "⚠️", label: "Not placed", value: data.unassigned, tint: "#f8e7e3", note: "Awaiting review" },
+            { icon: "⏱️", label: "Reported delays", value: data.delayCount, tint: "#f6efe0", note: `${data.delayMinutes} minutes in total` },
+            { icon: "₹", label: "Estimated cost", value: data.metrics ? Math.round(data.metrics.estimatedCost) : 0,
+              prefix: data.metrics?.currency === "INR" ? "₹" : "", note: data.metrics ? `${data.metrics.durationMinutes} min planned` : "Set cost rules in Settings" },
+          ]} />
+          <div className="rm-grid rm-grid-even">
+            <section className="panel">
+              <div className="panel-head"><div><h2>Delivery outcomes</h2><p>Every order in the latest plan</p></div></div>
+              <Donut caption="delivered" center={data.orderCount ? `${Math.round(data.completed / data.orderCount * 100)}%` : "—"} segments={[
+                { label: "Delivered", value: data.completed, color: "#52674e" },
+                { label: "Pending", value: data.pending, color: "#c8a96b" },
+                { label: "Not placed", value: data.unassigned, color: "#b5483c" },
+              ]} />
+            </section>
+            <section className="panel rm-impact">
+              <div className="panel-head"><div><h2>AI impact</h2><p>GNN-guided starting plan vs the plan MIDEA selected{aiPlanId ? ` · plan #${aiPlanId}` : ""}</p></div></div>
+              {aiRun ? (
+                <div className="rm-impact-body">
+                  <div className="rm-impact-big">
+                    <strong>{saved > 0 ? `−${saved} km` : "Already optimal"}</strong>
+                    <span>{saved > 0 ? `${Math.round(saved / aiRun.baseline!.distanceKm * 100)}% less driving with the same deliveries` : "The GNN's starting plan could not be improved"}</span>
+                  </div>
+                  <BarList unit=" km" items={[
+                    { label: "GNN-guided start", value: aiRun.baseline!.distanceKm, color: "#c8a96b", detail: `${aiRun.baseline!.assigned} orders` },
+                    { label: "After MIDEA", value: aiRun.selected!.distanceKm, color: "#52674e", detail: `${aiRun.selected!.assigned} orders` },
+                  ]} />
+                  <p className="rm-impact-meta">{aiRun.graph?.nodes} graph nodes · {aiRun.stats!.generations} generations · {aiRun.stats!.evaluations} candidate plans · {aiRun.stats!.runtimeMs} ms</p>
+                </div>
+              ) : <p className="report-empty">Run the AI planner to see its impact.</p>}
+            </section>
           </div>
-          <section className="panel">
-            <div className="panel-head">
-              <div>
-                <h2>Delivery progress by vehicle</h2>
-                <p>{data.distanceKm} km estimated across {data.routes.length} vehicles</p>
-              </div>
+          {data.routes.length > 0 && (
+            <div className="rm-grid rm-grid-even">
+              <section className="panel">
+                <div className="panel-head"><div><h2>Distance by van</h2><p>{data.distanceKm} km planned in total</p></div></div>
+                <BarList unit=" km" items={data.routes.map((route, index) => ({
+                  label: `${route.driverName} · ${route.vehicleId}`, value: route.distanceKm,
+                  detail: `${route.durationMinutes} min`, color: routeColors[index % routeColors.length],
+                }))} />
+              </section>
+              <section className="panel">
+                <div className="panel-head"><div><h2>Van load</h2><p>How full each van is</p></div></div>
+                <BarList unit="%" max={100} items={(latest?.routes ?? []).map((route, index) => ({
+                  label: `${route.driverName} · ${route.vehicleId}`, value: Math.round(route.loadKg / route.capacityKg * 100),
+                  detail: `${route.loadKg} / ${route.capacityKg} kg`, color: routeColors[index % routeColors.length],
+                }))} />
+              </section>
             </div>
+          )}
+          <section className="panel">
+            <div className="panel-head"><div><h2>Vehicle breakdown</h2><p>Completed and pending stops per van</p></div></div>
             {data.routes.length ? (
               <DataTable
                 headers={["Vehicle", "Driver", "Completed", "Pending", "Est. distance", "Est. duration"]}
@@ -1960,10 +2043,15 @@ function SettingsPage() {
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [rates, setRates] = useState({ km: 0, hour: 0, currency: "INR" })
   useEffect(() => {
     const controller = new AbortController()
     getBusiness(controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setBusiness(result) })
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setBusiness(result)
+        setRates({ km: result.costPerKm, hour: result.costPerHour, currency: result.currency })
+      })
       .catch(() => { if (!controller.signal.aborted) setError("Could not load business settings. Check that the RouteMind API is running.") })
     return () => controller.abort()
   }, [])
@@ -1997,8 +2085,16 @@ function SettingsPage() {
       {!business && !error && <p role="status">Loading settings…</p>}
       {error && <p role="alert">{error}</p>}
       {business && (
+        <div className="rm-settings">
         <section className="panel settings-panel">
-          <form className="form" onSubmit={submit}>
+          <form className="form" onChange={(event) => {
+            const fields = new FormData(event.currentTarget)
+            setRates({
+              km: Number(fields.get("costPerKm")) || 0,
+              hour: Number(fields.get("costPerHour")) || 0,
+              currency: String(fields.get("currency") || "INR").toUpperCase(),
+            })
+          }} onSubmit={submit}>
             <div className="form-grid">
               <label className="span-2">
                 <span>Business name *</span>
@@ -2041,6 +2137,20 @@ function SettingsPage() {
             </div>
           </form>
         </section>
+        <section className="panel rm-cost-preview">
+          <div className="panel-head"><div><h2>Cost preview</h2><p>Updates as you type</p></div></div>
+          {[["Short route", 20, 120], ["Typical day", 50, 240], ["Long day", 90, 420]].map(([label, km, minutes]) => {
+            const cost = Number(km) * rates.km + Number(minutes) / 60 * rates.hour
+            return (
+              <div className="rm-cost-row" key={String(label)}>
+                <div><b>{label}</b><small>{km} km · {Number(minutes) / 60} h driving and stops</small></div>
+                <strong>{rates.currency === "INR" ? "₹" : `${rates.currency} `}{Math.round(cost).toLocaleString("en-IN")}</strong>
+              </div>
+            )
+          })}
+          <p className="settings-note">Formula: distance × cost per km + planned hours × cost per driver hour. Used for every new plan's estimated cost.</p>
+        </section>
+        </div>
       )}
     </div>
   )
@@ -2098,15 +2208,41 @@ function HistoryPage({ date, setDate }: ReportDate) {
               </select>
             </div>
           </div>
+          {runs.length > 1 && (
+            <div className="rm-trend">
+              <div><b>Distance across runs</b><small>Oldest → newest · {runs.length} saved plans</small></div>
+              <Sparkline values={[...runs].reverse().map((run) => Number(run.routes.reduce((sum, route) => sum + route.distanceKm, 0).toFixed(2)))} />
+            </div>
+          )}
           {visible.length ? (
-            <DataTable
-              headers={["Run", "Saved at", "Trigger", "Planner method", "Vehicles", "Assigned", "Unassigned", ""]}
-              rows={visible.map((run) => [
-                `#${run.id}`, new Date(run.createdAt).toLocaleString(), describeRun(run), run.method, run.routes.length,
-                run.orderCount - run.unassigned.length, run.unassigned.length,
-                <Button ariaLabel={`View plan ${run.id}`} onClick={() => setSelectedId(run.id)}>View</Button>,
-              ])}
-            />
+            <ol className="rm-runs">
+              {visible.map((run) => {
+                const kind = run.event?.type ?? (run.replanned ? "replan" : "optimization")
+                const icon = { optimization: "✨", replan: "↻", delivered: "✓", delay: "⏱" }[kind]
+                const km = Number(run.routes.reduce((sum, route) => sum + route.distanceKm, 0).toFixed(2))
+                return (
+                  <li className={`rm-run ${kind}`} key={run.id}>
+                    <span className="rm-run-icon">{icon}</span>
+                    <button className="rm-run-card" onClick={() => setSelectedId(run.id)}>
+                      <div className="rm-run-top">
+                        <b>Plan #{run.id} · {describeRun(run)}</b>
+                        <time>{new Date(run.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+                      </div>
+                      <div className="rm-run-stats">
+                        <span className={`rm-pill ${run.method.startsWith("GNN + MIDEA") ? "ai" : ""}`}>{run.method}</span>
+                        <span>{run.orderCount - run.unassigned.length}/{run.orderCount} placed</span>
+                        <span>{km} km</span>
+                        <span>{run.routes.length} van{run.routes.length === 1 ? "" : "s"}</span>
+                        {run.metrics && <span>{formatCost(run.metrics)}</span>}
+                        {run.optimization?.baseline && run.optimization.selected && run.optimization.baseline.distanceKm > run.optimization.selected.distanceKm && (
+                          <span className="rm-pill good">MIDEA −{Number((run.optimization.baseline.distanceKm - run.optimization.selected.distanceKm).toFixed(1))} km</span>
+                        )}
+                      </div>
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
           ) : <p className="report-empty">{runs.length ? "No runs match these filters." : "No plans saved for this date."}</p>}
         </section>
       )}
@@ -2179,16 +2315,27 @@ function CustomerTrackingPage({ token }: { token: string }) {
 
   return (
     <main className="panel customer-status">
-      <PageHeader title="Delivery status" subtitle={status ? `Order ${status.orderId}` : "RouteMind"} />
+      <div className="rm-cust-brand"><Brand /><span>Delivery tracking</span></div>
       {!status && !error && <p role="status">Loading delivery status…</p>}
       {error && <p role="alert">{error}</p>}
       {status && (
-        <DetailSection title={status.status}>
-          <Detail label="Delivery date" value={status.date} />
-          <Detail label="Delivery window" value={status.window} />
-          {status.eta && <Detail label="Estimated arrival" value={status.eta} />}
-          {status.completedAt && <Detail label="Delivered at" value={status.completedAt} />}
-        </DetailSection>
+        <section className={`rm-cust-hero ${status.status === "Delivered" ? "done" : status.status === "Cancelled" ? "cancelled" : ""}`}>
+          <small>Order {status.orderId} · {status.date}</small>
+          <h1>
+            {status.status === "Delivered" ? `Delivered at ${status.completedAt ?? "—"}`
+              : status.status === "Cancelled" ? "Order cancelled"
+              : status.eta ? <>Arriving around <b>{status.eta}</b></> : "Waiting to be scheduled"}
+          </h1>
+          <p>Your delivery window is {status.window}</p>
+        </section>
+      )}
+      {status && status.status !== "Cancelled" && (
+        <ProgressTracker current={status.status === "Delivered" ? 3 : status.status === "Scheduled" ? 1 : 0} steps={[
+          { label: "Order received", detail: "The business has your order" },
+          { label: "Scheduled", detail: status.eta ? `On a route · ETA ${status.eta}` : "Waiting for route planning" },
+          { label: "Out for delivery", detail: "The driver is on the way" },
+          { label: "Delivered", detail: status.completedAt ? `At ${status.completedAt}` : "We'll update you here" },
+        ]} />
       )}
       {status?.deliveryNote && (
         <DetailSection title="Your delivery instructions">
@@ -2198,9 +2345,14 @@ function CustomerTrackingPage({ token }: { token: string }) {
       {status?.canUpdate && <CustomerPreferencesForm token={token} onSaved={setStatus} />}
       {status && status.updates.length > 0 && (
         <DetailSection title="Updates">
-          {status.updates.map((update) => (
-            <Detail key={update.createdAt + update.message} label={new Date(update.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} value={`${update.title}: ${update.message}`} />
-          ))}
+          <ol className="rm-updates">
+            {status.updates.map((update) => (
+              <li key={update.createdAt + update.message}>
+                <time>{new Date(update.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+                <div><b>{update.title}</b><p>{update.message}</p></div>
+              </li>
+            ))}
+          </ol>
         </DetailSection>
       )}
       <Button onClick={() => {
@@ -2326,6 +2478,8 @@ function DispatcherApp() {
     return () => window.removeEventListener("hashchange", handler)
   }, [])
   const goTo = (next: Page) => {
+    // Plans change order statuses, so refresh orders whenever a page that shows them opens.
+    if (["overview", "orders", "planner"].includes(next)) setOrdersRequest((request) => request + 1)
     window.location.hash = `/${next}`
     setPage(next)
     window.scrollTo({ top: 0, behavior: "smooth" })
@@ -2396,6 +2550,7 @@ function DispatcherApp() {
           )}
           {page === "fleet" && (
             <FleetPage
+              date={date}
               drivers={drivers}
               loadError={fleetError}
               loading={fleetLoading}

@@ -34,7 +34,7 @@ function useCountUp(target: number, duration = 700) {
   return value
 }
 
-function CountUp({ value, decimals = 0, prefix = "" }: { value: number, decimals?: number, prefix?: string }) {
+export function CountUp({ value, decimals = 0, prefix = "" }: { value: number, decimals?: number, prefix?: string }) {
   const shown = useCountUp(value)
   return <>{prefix}{shown.toLocaleString("en-IN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</>
 }
@@ -74,13 +74,14 @@ export function KpiCards({ plan }: { plan: RoutePlan }) {
   )
 }
 
-export function RouteMap({ plan, focus, setFocus, hovered, setHovered, title = "Route map" }: {
+export function RouteMap({ plan, focus, setFocus, hovered, setHovered, title = "Route map", filter = true }: {
   plan: RoutePlan
   focus: string | null
   setFocus: (vehicleId: string | null) => void
   hovered: string | null
   setHovered: (orderId: string | null) => void
   title?: string
+  filter?: boolean
 }) {
   const width = 640
   const height = 380
@@ -94,7 +95,7 @@ export function RouteMap({ plan, focus, setFocus, hovered, setHovered, title = "
   const header = (
     <div className="panel-head">
       <div><h2>{title}</h2><p>Depot, stops and the order each van visits them</p></div>
-      <div className="rm-chips">
+      {filter && <div className="rm-chips">
         <button className={`rm-chip ${focus === null ? "on" : ""}`} onClick={() => setFocus(null)}>All vans</button>
         {plan.routes.map((route, index) => (
           <button className={`rm-chip ${focus === route.vehicleId ? "on" : ""}`} key={route.vehicleId}
@@ -103,7 +104,7 @@ export function RouteMap({ plan, focus, setFocus, hovered, setHovered, title = "
             {route.driverName.split(" ")[0]} · {route.stops.length} stop{route.stops.length === 1 ? "" : "s"}
           </button>
         ))}
-      </div>
+      </div>}
     </div>
   )
   if (points.length < 2) {
