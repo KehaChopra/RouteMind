@@ -25,6 +25,7 @@ function toPlan(row) {
 
 export function preparePlans(db) {
   const latest = db.prepare("SELECT * FROM plans WHERE date = ? ORDER BY id DESC LIMIT 1")
+  const byId = db.prepare("SELECT * FROM plans WHERE id = ?")
   const list = db.prepare("SELECT * FROM plans WHERE date = ? ORDER BY id DESC")
   const delays = db.prepare(`
     SELECT COUNT(*) AS delayCount, COALESCE(SUM(delivery_events.delayMinutes), 0) AS delayMinutes
@@ -36,6 +37,7 @@ export function preparePlans(db) {
   const findTravel = db.prepare("SELECT matrix FROM plan_travel WHERE planId = ?")
   return {
     latest: (date) => toPlan(latest.get(date)),
+    get: (id) => toPlan(byId.get(id)),
     list: (date) => list.all(date).map(toPlan),
     saveTravel: (planId, matrix) => saveTravel.run(planId, JSON.stringify(matrix)),
     loadTravel: (planId) => {

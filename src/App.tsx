@@ -8,6 +8,9 @@ import {
   generatePlan,
   getAnalytics,
   getBusiness,
+  listNotifications,
+  markNotificationsRead,
+  type Notification,
   saveBusiness,
   type Business,
   getCustomerTracking,
@@ -1674,6 +1677,53 @@ function AnalyticsPage({ date, setDate }: ReportDate) {
   )
 }
 
+const audienceLabel = { driver: "Driver", customer: "Customer", business: "Business" }
+
+function NotificationBell() {
+  const [data, setData] = useState<{ unread: number, items: Notification[] } | null>(null)
+  const [open, setOpen] = useState(false)
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    listNotifications(controller.signal).then((result) => { if (!controller.signal.aborted) setData(result) }).catch(() => {})
+    const timer = window.setTimeout(() => setTick((value) => value + 1), 15000)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [tick])
+  return (
+    <div className="notify">
+      <button aria-label={`Notifications${data?.unread ? `, ${data.unread} unread` : ""}`} className="notify-button" onClick={() => setOpen(!open)}>
+        <Icon name="bell" size={18} />
+        {Boolean(data?.unread) && <b>{data!.unread}</b>}
+      </button>
+      {open && (
+        <div className="notify-panel" role="dialog" aria-label="Notifications">
+          <div className="notify-head">
+            <strong>Notifications</strong>
+            <button disabled={!data?.unread} onClick={async () => {
+              await markNotificationsRead().catch(() => {})
+              setTick((value) => value + 1)
+            }}>Mark all read</button>
+          </div>
+          {!data?.items.length && <p>No notifications yet. Drivers and customers are notified when routes are assigned or revised.</p>}
+          <ul>
+            {data?.items.map((item) => (
+              <li className={item.readAt ? "" : "unread"} key={item.id}>
+                <span>{audienceLabel[item.audience]}{item.driverId ? ` · ${item.driverId}` : ""}{item.orderId ? ` · ${item.orderId}` : ""}</span>
+                <strong>{item.title}</strong>
+                <p>{item.message}</p>
+                <small>{new Date(item.createdAt).toLocaleString()} · plan #{item.planId}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function formatCost(metrics: { estimatedCost: number, currency: string }) {
   return `${metrics.currency} ${metrics.estimatedCost.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 }
@@ -1913,6 +1963,13 @@ function CustomerTrackingPage({ token }: { token: string }) {
           {status.completedAt && <Detail label="Delivered at" value={status.completedAt} />}
         </DetailSection>
       )}
+      {status && status.updates.length > 0 && (
+        <DetailSection title="Updates">
+          {status.updates.map((update) => (
+            <Detail key={update.createdAt + update.message} label={new Date(update.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} value={`${update.title}: ${update.message}`} />
+          ))}
+        </DetailSection>
+      )}
       <Button onClick={() => {
         setError("")
         setRequest((count) => count + 1)
@@ -2023,6 +2080,7 @@ function DispatcherApp() {
                 value={globalSearch}
               />
             </form>
+            <NotificationBell />
           </div>
         </header>
         <div className="main-content">

@@ -2517,3 +2517,90 @@ td strong {
   font-size: 13px;
   margin-top: 16px;
 }
+
+.notify {
+  position: relative;
+}
+
+.notify-button {
+  align-items: center;
+  background: var(--white);
+  border: 1px solid var(--pale);
+  border-radius: 10px;
+  color: var(--charcoal);
+  display: inline-flex;
+  height: 40px;
+  justify-content: center;
+  position: relative;
+  width: 40px;
+}
+
+.notify-button b {
+  background: var(--gold-dark);
+  border-radius: 999px;
+  color: var(--white);
+  font-size: 10px;
+  min-width: 18px;
+  padding: 2px 5px;
+  position: absolute;
+  right: -6px;
+  top: -6px;
+}
+
+.notify-panel {
+  background: var(--white);
+  border: 1px solid var(--pale);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(48 55 47 / 14%);
+  max-height: 460px;
+  overflow: auto;
+  position: absolute;
+  right: 0;
+  top: 48px;
+  width: min(380px, calc(100vw - 32px));
+  z-index: 40;
+}
+
+.notify-head {
+  align-items: center;
+  border-bottom: 1px solid var(--sage-soft);
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+
+.notify-head button {
+  color: var(--sage-dark);
+  font-size: 12px;
+}
+
+.notify-head button:disabled {
+  color: var(--muted-light);
+}
+
+.notify-panel > p {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 16px;
+}
+
+.notify-panel li {
+  border-bottom: 1px solid var(--sage-soft);
+  display: grid;
+  gap: 2px;
+  padding: 12px 16px;
+}
+
+.notify-panel li.unread {
+  background: var(--sage-soft);
+}
+
+.notify-panel li span,
+.notify-panel li small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.notify-panel li p {
+  font-size: 13px;
+}

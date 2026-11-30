@@ -7,7 +7,7 @@ import { isDate } from "./validation.mjs"
 
 const strategies = new Set(["midea", "graph", "greedy"])
 
-export function createApp({ orders, fleet, plans, delivery, customerTracking, business }) {
+export function createApp({ orders, fleet, plans, delivery, customerTracking, business, notifications }) {
   const app = express()
   app.use(express.json({ limit: "16kb" }))
 
@@ -44,6 +44,15 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking, bu
     const result = /^[A-Za-z0-9_-]{32}$/.test(token) && customerTracking.status(token)
     if (!result) return response.status(404).json({ error: "This tracking link was not found." })
     response.set("Cache-Control", "no-store").json(result)
+  })
+
+  app.get("/api/notifications", (_request, response) => response.json(notifications.list()))
+
+  app.post("/api/notifications/read", (_request, response) => response.json({ updated: notifications.markRead() }))
+
+  app.get("/api/drivers/:id/notifications", (request, response) => {
+    if (!/^DRV-\d+$/.test(request.params.id)) return response.status(404).json({ error: "Driver not found." })
+    response.json(notifications.forDriver(request.params.id))
   })
 
   app.get("/api/business", (_request, response) => response.json(business.get()))

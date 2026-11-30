@@ -9,7 +9,7 @@ export function createCustomerTrackingTable(db) {
   `)
 }
 
-export function prepareCustomerTracking(db, plans) {
+export function prepareCustomerTracking(db, plans, notifications) {
   const create = db.prepare(`
     INSERT INTO customer_tracking (orderId, token)
     SELECT id, ? FROM orders WHERE id = ?
@@ -38,6 +38,7 @@ export function prepareCustomerTracking(db, plans) {
       return {
         orderId, date: order.date, window: `${order.windowStart}–${order.windowEnd}`,
         status, eta: delivered || status === "Cancelled" ? null : stop?.eta ?? null, completedAt: stop?.completedAt ?? null,
+        updates: (notifications?.forOrder(orderId) ?? []).map(({ createdAt, title, message }) => ({ createdAt, title, message })),
       }
     },
   }

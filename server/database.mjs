@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { createBusinessTable, planMetrics, prepareBusiness } from "./business.mjs"
+import { createNotificationsTable, prepareNotifications } from "./notifications.mjs"
 import { createCustomerTrackingTable, prepareCustomerTracking } from "./customer-tracking.mjs"
 import { createDeliveryEventsTable, prepareDelivery } from "./delivery.mjs"
 import { createFleetTables, prepareFleet } from "./fleet.mjs"
@@ -20,7 +21,8 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
     if (version < 6) createCustomerTrackingTable(db)
     if (version < 7) db.exec("ALTER TABLE orders ADD COLUMN coordinates TEXT")
     if (version < 8) createBusinessTable(db)
-    if (version < 8) db.exec("PRAGMA user_version = 8")
+    if (version < 9) createNotificationsTable(db)
+    if (version < 9) db.exec("PRAGMA user_version = 9")
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
@@ -31,10 +33,17 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
   const plans = preparePlans(db)
   const savePlan = plans.save
   // Every saved plan carries its DFD 4.7 metrics, priced with the current D1 cost rules.
-  plans.save = (plan) => savePlan({ ...plan, metrics: planMetrics(plan, business.get()) })
-  const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans, business }
+  // and the affected drivers and customers are notified of new routes and revised ETAs.
+  const notifications = prepareNotifications(db)
+  plans.save = (plan) => {
+    const previous = plan.previousPlanId ? plans.get(plan.previousPlanId) : plans.latest(plan.date)
+    const saved = savePlan({ ...plan, metrics: planMetrics(plan, business.get()) })
+    notifications.publish(previous, saved)
+    return saved
+  }
+  const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans, business, notifications }
   return {
     ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes),
-    customerTracking: prepareCustomerTracking(db, stores.plans), close: () => db.close(),
+    customerTracking: prepareCustomerTracking(db, stores.plans, notifications), close: () => db.close(),
   }
 }

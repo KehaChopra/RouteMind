@@ -202,6 +202,32 @@ export type CustomerTrackingStatus = {
   status: "Awaiting scheduling" | "Scheduled" | "Delivered" | "Cancelled"
   eta: string | null
   completedAt: string | null
+  updates: { createdAt: string, title: string, message: string }[]
+}
+
+export type Notification = {
+  id: number
+  createdAt: string
+  planId: number
+  date: string
+  audience: "driver" | "customer" | "business"
+  driverId: string | null
+  orderId: string | null
+  title: string
+  message: string
+  readAt: string | null
+}
+
+export function listNotifications(signal: AbortSignal) {
+  return request<{ unread: number, items: Notification[] }>("/api/notifications", { signal })
+}
+
+export function markNotificationsRead() {
+  return post<{ updated: number }>("/api/notifications/read", {})
+}
+
+export function listDriverNotifications(driverId: string, signal: AbortSignal) {
+  return request<Notification[]>(`/api/drivers/${encodeURIComponent(driverId)}/notifications`, { signal })
 }
 
 export function createTrackingLink(id: string) {

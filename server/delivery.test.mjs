@@ -69,10 +69,21 @@ test("delivery updates persist and a delay changes pending ETAs while preserving
       assert.match(revised.unassigned[0].reason, /updated route/)
       const customer = await fetch(`${base}/customer-tracking/${token}`)
       assert.equal(customer.status, 200)
-      assert.deepEqual(await customer.json(), {
+      const { updates, ...tracking } = await customer.json()
+      assert.deepEqual(tracking, {
         orderId: second.id, date, window: "09:25–10:20",
         status: "Scheduled", eta: "09:47", completedAt: null,
       })
+      // The delay is published to the customer with the revised ETA.
+      assert.equal(updates[0].message, "Your estimated arrival changed from 09:25 to 09:47.")
+      const driverId = revised.routes[0].driverId
+      const driverNotices = await (await fetch(`${base}/drivers/${driverId}/notifications`)).json()
+      assert.equal(driverNotices[0].title, "Route updated")
+      assert.match(driverNotices[0].message, /delay/)
+      assert.ok(driverNotices.some((notice) => notice.title === "New route assigned"))
+      const all = await (await fetch(`${base}/notifications`)).json()
+      assert.ok(all.unread > 0)
+      assert.ok(all.items.some((notice) => notice.audience === "business" && notice.orderId === third.id))
       assert.equal((await post("/plans", { date, travelMode: "demo" })).status, 409)
 
       const history = await fetch(`${base}/plans?date=${date}`)
