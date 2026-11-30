@@ -49,6 +49,14 @@ pnpm preview
 
 Keep the API running while using the preview. Run `pnpm test` to check API validation, assignments, routing constraints, and persistence across restarts.
 
+## Demo data
+
+`npm run demo:seed` creates `.route-mind/demo.sqlite` with a New Delhi business profile, two drivers, two vehicles (100 kg and 40 kg) and two orders for today (pass another date after `--`, e.g. `npm run demo:seed -- 2026-12-01`). It refuses to touch a database that already has data. Start the API on it with:
+
+```bash
+ROUTEMIND_DB=.route-mind/demo.sqlite ROUTEMIND_DEPOT_COORDINATES=77.2167,28.6315 node --env-file=.env.local server/index.mjs
+```
+
 ## Create your first route plan
 
 1. Get an [openrouteservice API key](https://account.heigit.org/) and set `ROUTEMIND_ORS_KEY` in the API process environment. Set `ROUTEMIND_DEPOT_COORDINATES` to the depot’s longitude and latitude, separated by a comma. Restart the API after setting both variables.

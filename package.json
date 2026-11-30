@@ -9,6 +9,7 @@
     "start:api": "node server/index.mjs",
     "test": "node --test server/*.test.mjs server/python/*.test.mjs",
     "evaluate:planner": "node server/evaluate-planner.mjs",
+    "demo:seed": "node server/seed-demo.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt"
