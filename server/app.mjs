@@ -7,7 +7,7 @@ import { isDate } from "./validation.mjs"
 
 const strategies = new Set(["midea", "graph", "greedy"])
 
-export function createApp({ orders, fleet, plans, delivery, customerTracking, business, notifications }) {
+export function createApp({ orders, fleet, plans, delivery, customerTracking, business, notifications, driverLocations }) {
   const app = express()
   app.use(express.json({ limit: "16kb" }))
 
@@ -53,6 +53,17 @@ export function createApp({ orders, fleet, plans, delivery, customerTracking, bu
   app.get("/api/drivers/:id/notifications", (request, response) => {
     if (!/^DRV-\d+$/.test(request.params.id)) return response.status(404).json({ error: "Driver not found." })
     response.json(notifications.forDriver(request.params.id))
+  })
+
+  app.get("/api/driver-locations", (_request, response) => response.json(driverLocations.all()))
+
+  app.post("/api/drivers/:id/location", (request, response) => {
+    if (!/^DRV-\d+$/.test(request.params.id) || !fleet.list().drivers.some((driver) => driver.id === request.params.id)) {
+      return response.status(404).json({ error: "Driver not found." })
+    }
+    const location = driverLocations.record(request.params.id, request.body?.coordinates)
+    if (!location) return response.status(400).json({ error: "Enter the location as longitude, latitude." })
+    response.status(201).json(location)
   })
 
   app.get("/api/business", (_request, response) => response.json(business.get()))

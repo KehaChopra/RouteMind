@@ -9,6 +9,10 @@ import {
   getAnalytics,
   getBusiness,
   listNotifications,
+  listDriverNotifications,
+  listDriverLocations,
+  shareDriverLocation,
+  type DriverLocation,
   markNotificationsRead,
   type Notification,
   saveBusiness,
@@ -35,7 +39,7 @@ import {
   Vehicle,
 } from "./data"
 
-type Page = "overview" | "planner" | "orders" | "fleet" | "tracking" | "analytics" | "history" | "settings" | "customer"
+type Page = "overview" | "planner" | "orders" | "fleet" | "tracking" | "driver" | "analytics" | "history" | "settings" | "customer"
 
 type IconName = "analytics" | "bell" | "calendar" | "check" | "chevron" | "clock" | "close" | "download" | "edit" | "fleet" | "history" | "info" | "locate" | "map" | "menu" | "minus" | "orders" | "overview" | "plus" | "route" | "save" | "search" | "settings" | "spark" | "tracking" | "truck" | "user" | "warning"
 
@@ -230,6 +234,7 @@ const pageTitles: Record<Page, string> = {
   orders: "Orders",
   fleet: "Drivers & Vehicles",
   tracking: "Live Tracking",
+  driver: "Driver View",
   analytics: "Analytics",
   history: "Optimization History",
   settings: "Settings",
@@ -248,6 +253,7 @@ const navGroups: {
       { page: "orders", label: "Orders", icon: "orders" },
       { page: "fleet", label: "Drivers & Vehicles", icon: "fleet" },
       { page: "tracking", label: "Live Tracking", icon: "tracking" },
+      { page: "driver", label: "Driver View", icon: "truck" },
       { page: "analytics", label: "Analytics", icon: "analytics" },
     ],
   },
@@ -1425,12 +1431,15 @@ function TrackingPage({ date, setDate, goToPlanner, onDelivered }: {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [request, setRequest] = useState(0)
+  const [locations, setLocations] = useState<DriverLocation[]>([])
   const route = plan?.routes.find((item) => item.vehicleId === vehicle) ?? plan?.routes[0]
   const next = route?.stops.find((stop) => !stop.completedAt)
+  const driverLocation = locations.find((item) => item.driverId === route?.driverId)
 
   useEffect(() => {
     if (!date) return
     const controller = new AbortController()
+    listDriverLocations(controller.signal).then((result) => { if (!controller.signal.aborted) setLocations(result) }).catch(() => {})
     getLatestPlan(date, controller.signal)
       .then((saved) => { if (!controller.signal.aborted) setPlan(saved) })
       .catch(() => {
@@ -1514,7 +1523,8 @@ function TrackingPage({ date, setDate, goToPlanner, onDelivered }: {
               <div className="panel-head">
                 <div>
                   <h2>Delivery stops</h2>
-                  <p>{route.driverName} · {route.returnAt ? `Estimated depot return ${route.returnAt}` : "Depot return falls outside the shift"}</p>
+                  <p>{route.driverName} · {route.returnAt ? `Estimated depot return ${route.returnAt}` : "Depot return falls outside the shift"}
+                    {" · "}{driverLocation ? `Driver location ${driverLocation.coordinates.join(", ")} at ${new Date(driverLocation.recordedAt).toLocaleTimeString()}` : "Driver location not shared"}</p>
                 </div>
                 <label>
                   Vehicle{" "}
@@ -1567,6 +1577,177 @@ function TrackingPage({ date, setDate, goToPlanner, onDelivered }: {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+function suggestedFinish(stop: { eta: string, serviceMinutes?: number }) {
+  const [hours, mins] = stop.eta.split(":").map(Number)
+  const finish = Math.min(1439, hours * 60 + mins + (stop.serviceMinutes ?? 0))
+  return `${String(Math.floor(finish / 60)).padStart(2, "0")}:${String(finish % 60).padStart(2, "0")}`
+}
+
+// The driver's own screen: assigned route, route updates, delivery status and current location (DFD Level 0 Driver).
+function DriverView({ driver, date, setDate }: { driver: Driver, date: string, setDate: (date: string) => void }) {
+  const [plan, setPlan] = useState<RoutePlan | null>(null)
+  const [notices, setNotices] = useState<Notification[]>([])
+  const [location, setLocation] = useState<DriverLocation | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+  const [message, setMessage] = useState("")
+  const [request, setRequest] = useState(0)
+  const route = plan?.routes.find((item) => item.driverId === driver.id)
+  const next = route?.stops.find((stop) => !stop.completedAt)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    Promise.all([
+      date ? getLatestPlan(date, controller.signal) : Promise.resolve(null),
+      listDriverNotifications(driver.id, controller.signal),
+      listDriverLocations(controller.signal),
+    ]).then(([saved, driverNotices, locations]) => {
+      if (controller.signal.aborted) return
+      setPlan(saved)
+      setNotices(driverNotices)
+      setLocation(locations.find((item) => item.driverId === driver.id) ?? null)
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("Could not load your route. Check that the RouteMind API is running.")
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [driver.id, date, request])
+
+  const run = async (action: () => Promise<unknown>, done: string) => {
+    setSaving(true)
+    setError("")
+    setMessage("")
+    try {
+      await action()
+      setMessage(done)
+      setRequest((count) => count + 1)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save the update.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const useDeviceLocation = () => {
+    if (!navigator.geolocation) return setError("This device cannot share its location. Enter it manually.")
+    navigator.geolocation.getCurrentPosition(
+      (position) => void run(() => shareDriverLocation(driver.id, `${position.coords.longitude},${position.coords.latitude}`), "Location shared."),
+      () => setError("Location permission was not granted. Enter it manually."),
+    )
+  }
+
+  return (
+    <>
+      <div className="planner-note">
+        <span><Icon name="user" size={15} /> {driver.name} · shift {driver.shiftStart}–{driver.shiftEnd}</span>
+        <label className="date-control">
+          <Icon name="calendar" size={16} />
+          <input aria-label="Route date" onChange={(event) => setDate(event.target.value)} type="date" value={date} />
+        </label>
+      </div>
+      {loading && <p role="status">Loading your route…</p>}
+      {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      {!loading && !route && <p>No route is assigned to you for {date || "this date"}.</p>}
+      {route && plan && (
+        <section className="panel stop-panel">
+          <div className="panel-head">
+            <div>
+              <h2>Assigned route · {route.vehicleId}</h2>
+              <p>Plan #{plan.id} · {route.stops.length} stops · {route.distanceKm} km · {route.returnAt ? `back at depot ${route.returnAt}` : "depot return outside shift"}</p>
+            </div>
+          </div>
+          <DataTable
+            headers={["Stop", "Order", "Address", "ETA", "Window", "Status"]}
+            rows={route.stops.map((stop, index) => [
+              index + 1, stop.orderId, stop.address, stop.eta, stop.window, stop.completedAt ? `Delivered ${stop.completedAt}` : stop === next ? "Next" : "Pending",
+            ])}
+          />
+          {next && (
+            <div className="tracking-actions" key={`${plan.id}-${next.orderId}`}>
+              <form className="form" onSubmit={(event) => {
+                event.preventDefault()
+                const at = String(new FormData(event.currentTarget).get("at"))
+                void run(() => recordDeliveryEvent(date, plan.id, route.vehicleId, { type: "delivered", orderId: next.orderId, at }), `${next.orderId} marked delivered.`)
+              }}>
+                <label>
+                  <span>Delivered {next.orderId} at</span>
+                  <input defaultValue={suggestedFinish(next)} name="at" required type="time" />
+                </label>
+                <Button disabled={saving} type="submit" variant="primary">Mark delivered</Button>
+              </form>
+              <form className="form" onSubmit={(event) => {
+                event.preventDefault()
+                const minutes = Number(new FormData(event.currentTarget).get("minutes"))
+                void run(() => recordDeliveryEvent(date, plan.id, route.vehicleId, { type: "delay", minutes }), "Delay reported. Your remaining stops were replanned.")
+              }}>
+                <label>
+                  <span>Running late (minutes)</span>
+                  <input defaultValue="15" max="720" min="1" name="minutes" required type="number" />
+                </label>
+                <Button disabled={saving} type="submit">Report delay</Button>
+              </form>
+            </div>
+          )}
+        </section>
+      )}
+      <section className="panel stop-panel">
+        <div className="panel-head">
+          <div>
+            <h2>Current location</h2>
+            <p>{location ? `Last shared ${new Date(location.recordedAt).toLocaleTimeString()} · ${location.coordinates.join(", ")}` : "Not shared yet"}</p>
+          </div>
+        </div>
+        <div className="tracking-actions">
+          <form className="form" onSubmit={(event) => {
+            event.preventDefault()
+            const coordinates = String(new FormData(event.currentTarget).get("coordinates"))
+            void run(() => shareDriverLocation(driver.id, coordinates), "Location shared.")
+          }}>
+            <label>
+              <span>Longitude, latitude</span>
+              <input name="coordinates" placeholder="77.2090, 28.6139" required />
+            </label>
+            <Button disabled={saving} type="submit">Share location</Button>
+          </form>
+          <div className="form">
+            <span className="settings-note">Or use this device's GPS.</span>
+            <Button disabled={saving} onClick={useDeviceLocation}>Use my location</Button>
+          </div>
+        </div>
+      </section>
+      <section className="panel stop-panel">
+        <div className="panel-head"><div><h2>Route updates</h2><p>Assigned routes and changes after replanning</p></div></div>
+        {notices.length ? (
+          <DataTable headers={["Time", "Update", "Details"]} rows={notices.map((notice) => [
+            new Date(notice.createdAt).toLocaleString(), notice.title, notice.message,
+          ])} />
+        ) : <p className="report-empty">No updates yet.</p>}
+      </section>
+    </>
+  )
+}
+
+function DriverPage({ drivers, date, setDate }: { drivers: Driver[], date: string, setDate: (date: string) => void }) {
+  const [driverId, setDriverId] = useState("")
+  const driver = drivers.find((item) => item.id === driverId) ?? drivers[0]
+  return (
+    <div className="page tracking-page">
+      <PageHeader
+        title="Driver View"
+        subtitle="What a driver sees: the assigned route, route updates, delivery status and current location."
+        actions={drivers.length > 0 && (
+          <select aria-label="Driver" className="select" onChange={(event) => setDriverId(event.target.value)} value={driver?.id}>
+            {drivers.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.id})</option>)}
+          </select>
+        )}
+      />
+      {driver ? <DriverView date={date} driver={driver} key={driver.id} setDate={setDate} /> : <p>Add a driver in Drivers & Vehicles first.</p>}
     </div>
   )
 }
@@ -2128,6 +2309,7 @@ function DispatcherApp() {
                 ))
               }}
             />}
+          {page === "driver" && <DriverPage date={date} drivers={drivers} setDate={setDate} />}
           {page === "analytics" && <AnalyticsPage date={date} setDate={setDate} />}
           {page === "history" && <HistoryPage date={date} setDate={setDate} />}
           {page === "settings" && <SettingsPage />}

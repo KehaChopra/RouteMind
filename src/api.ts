@@ -226,6 +226,16 @@ export function markNotificationsRead() {
   return post<{ updated: number }>("/api/notifications/read", {})
 }
 
+export type DriverLocation = { driverId: string, recordedAt: string, coordinates: [number, number] }
+
+export function shareDriverLocation(driverId: string, coordinates: string) {
+  return post<DriverLocation>(`/api/drivers/${encodeURIComponent(driverId)}/location`, { coordinates })
+}
+
+export function listDriverLocations(signal: AbortSignal) {
+  return request<DriverLocation[]>("/api/driver-locations", { signal })
+}
+
 export function listDriverNotifications(driverId: string, signal: AbortSignal) {
   return request<Notification[]>(`/api/drivers/${encodeURIComponent(driverId)}/notifications`, { signal })
 }

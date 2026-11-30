@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { createBusinessTable, planMetrics, prepareBusiness } from "./business.mjs"
 import { createNotificationsTable, prepareNotifications } from "./notifications.mjs"
+import { createDriverLocationsTable, prepareDriverLocations } from "./driver-locations.mjs"
 import { createCustomerTrackingTable, prepareCustomerTracking } from "./customer-tracking.mjs"
 import { createDeliveryEventsTable, prepareDelivery } from "./delivery.mjs"
 import { createFleetTables, prepareFleet } from "./fleet.mjs"
@@ -22,7 +23,8 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
     if (version < 7) db.exec("ALTER TABLE orders ADD COLUMN coordinates TEXT")
     if (version < 8) createBusinessTable(db)
     if (version < 9) createNotificationsTable(db)
-    if (version < 9) db.exec("PRAGMA user_version = 9")
+    if (version < 10) createDriverLocationsTable(db)
+    if (version < 10) db.exec("PRAGMA user_version = 10")
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
@@ -44,6 +46,7 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
   const stores = { orders: prepareOrders(db), fleet: prepareFleet(db), plans, business, notifications }
   return {
     ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes),
+    driverLocations: prepareDriverLocations(db),
     customerTracking: prepareCustomerTracking(db, stores.plans, notifications), close: () => db.close(),
   }
 }
