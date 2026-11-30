@@ -391,14 +391,8 @@ function OverviewPage({ date, setDate, orders, ordersLoading, ordersError, goTo 
   goTo: (page: Page) => void
 }) {
   const { data: plan, loading, error, retry } = useDatedReport(date, getLatestPlan)
-  const [business, setBusiness] = useState("")
   const [focus, setFocus] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    getBusiness(controller.signal).then((result) => { if (!controller.signal.aborted) setBusiness(result.name) }).catch(() => {})
-    return () => controller.abort()
-  }, [])
   const datedOrders = orders.filter((order) => order.date === date && order.status !== "Cancelled")
   const delivered = datedOrders.filter((order) => order.status === "Delivered").length
   const activeRoutes = plan?.routes.filter((route) => route.stops.length) ?? []
@@ -417,7 +411,7 @@ function OverviewPage({ date, setDate, orders, ordersLoading, ordersError, goTo 
         subtitle={plan
           ? `${datedOrders.length} orders · ${activeRoutes.length} van${activeRoutes.length === 1 ? "" : "s"} on the road · plan #${plan.id} by ${plan.method}`
           : datedOrders.length ? `${datedOrders.length} orders are waiting. Run the AI planner to build today's routes.` : "No orders for this date yet. Add orders to start planning."}
-        title={`${greeting}${business ? `, ${business}` : ""} 👋`}
+        title={greeting}
       >
         <Button onClick={() => goTo("planner")} variant="primary"><Icon name="spark" size={16} />{plan ? "Open Route Planner" : "Plan today's routes"}</Button>
         <Button onClick={() => goTo("tracking")}><Icon name="tracking" size={16} />Live Tracking</Button>
