@@ -929,11 +929,11 @@ function OrderModal({
           </label>
           <label>
             <span>Window starts</span>
-            <input defaultValue={order?.windowStart ?? "13:00"} name="windowStart" required type="time" />
+            <input defaultValue={order?.windowStart ?? "10:30"} name="windowStart" required type="time" />
           </label>
           <label>
             <span>Window ends</span>
-            <input defaultValue={order?.windowEnd ?? "14:00"} name="windowEnd" required type="time" />
+            <input defaultValue={order?.windowEnd ?? "11:15"} name="windowEnd" required type="time" />
           </label>
           <label>
             <span>Parcel count</span>
