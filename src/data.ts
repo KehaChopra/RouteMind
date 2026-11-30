@@ -15,6 +15,7 @@ export type Order = {
   serviceMinutes: number
   parcelCount: number
   date: string
+  deliveryNote?: string | null
 }
 
 export type Driver = {

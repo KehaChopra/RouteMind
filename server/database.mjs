@@ -24,7 +24,8 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
     if (version < 8) createBusinessTable(db)
     if (version < 9) createNotificationsTable(db)
     if (version < 10) createDriverLocationsTable(db)
-    if (version < 10) db.exec("PRAGMA user_version = 10")
+    if (version < 11) db.exec("ALTER TABLE orders ADD COLUMN deliveryNote TEXT")
+    if (version < 11) db.exec("PRAGMA user_version = 11")
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
@@ -47,6 +48,6 @@ export function openDatabase(filename, { roadProvider, depotCoordinates, scoreGr
   return {
     ...stores, delivery: prepareDelivery(db, stores, roadProvider, depotCoordinates, scoreGraph, optimizeRoutes),
     driverLocations: prepareDriverLocations(db),
-    customerTracking: prepareCustomerTracking(db, stores.plans, notifications), close: () => db.close(),
+    customerTracking: prepareCustomerTracking(db, stores, notifications), close: () => db.close(),
   }
 }

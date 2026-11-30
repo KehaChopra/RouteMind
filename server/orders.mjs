@@ -1,5 +1,18 @@
 import { isDate, isTime, parseCoordinates } from "./validation.mjs"
 
+// Customer inputs from the tracking link (DFD Level 0: delivery preferences, address corrections).
+export function validateCustomerUpdate(input) {
+  if (!input || typeof input !== "object") return "Enter your delivery preferences."
+  const { address, windowStart, windowEnd, note } = input
+  if (address != null && (typeof address !== "string" || !address.trim() || address.length > 300)) return "Enter a corrected address of up to 300 characters."
+  if ((windowStart != null || windowEnd != null) && (!isTime(windowStart) || !isTime(windowEnd) || windowStart >= windowEnd)) {
+    return "The preferred window must end after it starts."
+  }
+  if (note != null && (typeof note !== "string" || note.length > 500)) return "Enter delivery instructions of up to 500 characters."
+  if (address == null && windowStart == null && note == null) return "Enter an address correction, a preferred window or delivery instructions."
+  return null
+}
+
 export function validateOrder(input) {
   if (!input || typeof input !== "object") return "Order details are required."
   const { customer, address, date, priority, windowStart, windowEnd, parcelCount, loadValue, serviceMinutes } = input
@@ -61,6 +74,15 @@ export function prepareOrders(db) {
     ${pending}
   `)
   const cancel = db.prepare(`UPDATE orders SET status = 'Cancelled' ${pending}`)
+  const customerUpdate = db.prepare(`
+    UPDATE orders SET
+      address = COALESCE(?, address),
+      coordinates = CASE WHEN ? IS NULL THEN coordinates ELSE NULL END,
+      windowStart = COALESCE(?, windowStart),
+      windowEnd = COALESCE(?, windowEnd),
+      deliveryNote = COALESCE(?, deliveryNote)
+    ${pending}
+  `)
   return {
     update: (id, input) => {
       const row = update.get(
@@ -68,6 +90,11 @@ export function prepareOrders(db) {
         input.windowEnd, input.parcelCount, input.loadValue, input.serviceMinutes,
         Number(input.coordinates === undefined), input.coordinates ?? null, id,
       )
+      return row ? toOrder(row) : null
+    },
+    customerUpdate: (id, input) => {
+      const address = input.address?.trim() ?? null
+      const row = customerUpdate.get(address, address, input.windowStart ?? null, input.windowEnd ?? null, input.note?.trim() ?? null, id)
       return row ? toOrder(row) : null
     },
     cancel: (id) => {

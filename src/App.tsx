@@ -18,6 +18,8 @@ import {
   saveBusiness,
   type Business,
   getCustomerTracking,
+  updateCustomerTracking,
+  type CustomerUpdate,
   getLatestPlan,
   listFleet,
   listOrders,
@@ -718,6 +720,7 @@ function OrderDrawer({ order, onClose, onEdit, onCancel }: {
       <DetailSection title="Customer & delivery">
         <Detail label="Customer" value={order.customer} />
         <Detail label="Address" value={order.address} />
+        {order.deliveryNote && <Detail label="Customer instructions" value={order.deliveryNote} />}
         <Detail label="Time window" value={order.window} />
         <Detail label="Service time" value={order.service} />
       </DetailSection>
@@ -2144,6 +2147,12 @@ function CustomerTrackingPage({ token }: { token: string }) {
           {status.completedAt && <Detail label="Delivered at" value={status.completedAt} />}
         </DetailSection>
       )}
+      {status?.deliveryNote && (
+        <DetailSection title="Your delivery instructions">
+          <p>{status.deliveryNote}</p>
+        </DetailSection>
+      )}
+      {status?.canUpdate && <CustomerPreferencesForm token={token} onSaved={setStatus} />}
       {status && status.updates.length > 0 && (
         <DetailSection title="Updates">
           {status.updates.map((update) => (
@@ -2156,6 +2165,64 @@ function CustomerTrackingPage({ token }: { token: string }) {
         setRequest((count) => count + 1)
       }}>Refresh status</Button>
     </main>
+  )
+}
+
+function CustomerPreferencesForm({ token, onSaved }: { token: string, onSaved: (status: CustomerTrackingStatus) => void }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+  const [done, setDone] = useState(false)
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fields = new FormData(form)
+    const value = (name: string) => String(fields.get(name) ?? "").trim()
+    const update: CustomerUpdate = {}
+    if (value("address")) update.address = value("address")
+    if (value("windowStart") || value("windowEnd")) {
+      update.windowStart = value("windowStart")
+      update.windowEnd = value("windowEnd")
+    }
+    if (value("note")) update.note = value("note")
+    setSaving(true)
+    setError("")
+    setDone(false)
+    try {
+      onSaved(await updateCustomerTracking(token, update))
+      form.reset()
+      setDone(true)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not send your changes.")
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <DetailSection title="Change delivery details">
+      <form className="form" onSubmit={submit}>
+        <label>
+          <span>Address correction</span>
+          <input maxLength={300} name="address" placeholder="Full street address, city, postal code" />
+        </label>
+        <div className="form-grid">
+          <label>
+            <span>Available from</span>
+            <input name="windowStart" type="time" />
+          </label>
+          <label>
+            <span>Available until</span>
+            <input name="windowEnd" type="time" />
+          </label>
+        </div>
+        <label>
+          <span>Delivery instructions</span>
+          <textarea maxLength={500} name="note" placeholder="e.g. Leave with reception" rows={3} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        {done && <p role="status">Thanks. The business will replan your delivery.</p>}
+        <Button disabled={saving} type="submit" variant="primary">{saving ? "Sending…" : "Send changes"}</Button>
+      </form>
+    </DetailSection>
   )
 }
 

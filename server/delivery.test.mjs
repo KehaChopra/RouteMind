@@ -69,7 +69,9 @@ test("delivery updates persist and a delay changes pending ETAs while preserving
       assert.match(revised.unassigned[0].reason, /updated route/)
       const customer = await fetch(`${base}/customer-tracking/${token}`)
       assert.equal(customer.status, 200)
-      const { updates, ...tracking } = await customer.json()
+      const { updates, deliveryNote, canUpdate, ...tracking } = await customer.json()
+      assert.equal(deliveryNote, null)
+      assert.equal(canUpdate, true)
       assert.deepEqual(tracking, {
         orderId: second.id, date, window: "09:25–10:20",
         status: "Scheduled", eta: "09:47", completedAt: null,

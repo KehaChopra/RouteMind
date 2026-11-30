@@ -4,7 +4,7 @@ export function createNotificationsTable(db) {
     CREATE TABLE notifications (
       id INTEGER PRIMARY KEY,
       createdAt TEXT NOT NULL,
-      planId INTEGER NOT NULL REFERENCES plans (id),
+      planId INTEGER REFERENCES plans (id),
       date TEXT NOT NULL,
       audience TEXT NOT NULL CHECK (audience IN ('driver', 'customer', 'business')),
       driverId TEXT,
@@ -104,6 +104,9 @@ export function prepareNotifications(db) {
         insert.run(createdAt, plan.id, plan.date, notice.audience, notice.driverId ?? null, notice.orderId ?? null, notice.title, notice.message)
       }
     },
+    notify: (notice) => insert.run(
+      new Date().toISOString(), null, notice.date, notice.audience, notice.driverId ?? null, notice.orderId ?? null, notice.title, notice.message,
+    ),
     list: () => ({ unread: unread.get().count, items: recent.all() }),
     forDriver: (driverId) => forDriver.all(driverId),
     forOrder: (orderId) => forOrder.all(orderId),

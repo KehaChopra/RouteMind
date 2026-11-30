@@ -203,6 +203,14 @@ export type CustomerTrackingStatus = {
   eta: string | null
   completedAt: string | null
   updates: { createdAt: string, title: string, message: string }[]
+  deliveryNote: string | null
+  canUpdate: boolean
+}
+
+export type CustomerUpdate = { address?: string, windowStart?: string, windowEnd?: string, note?: string }
+
+export function updateCustomerTracking(token: string, update: CustomerUpdate) {
+  return post<CustomerTrackingStatus>(`/api/customer-tracking/${encodeURIComponent(token)}`, update, "PATCH")
 }
 
 export type Notification = {
