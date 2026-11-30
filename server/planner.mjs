@@ -196,7 +196,8 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
       else if (eligible.every((route) => route.loadKg + order.loadValue - route.vehicle.capacity > 1e-9)) {
         reason = "The remaining capacity of every available vehicle is too low."
       }
-      unassigned.push({ orderId: order.id, address: order.address, reason })
+      const point = location !== undefined ? travel.coordinates?.(location) : undefined
+      unassigned.push({ orderId: order.id, address: order.address, reason, ...(point ? { coordinates: point } : {}) })
     }
     return { routes: state.filter((route) => route.orders.length || route.previous?.readyAt || route.completed.length).map(format), unassigned }
   }
@@ -256,7 +257,7 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
         }
         result = attempt
         optimization = {
-          pipeline: "Python GNN + MIDEA", graph: response.graph, stats: response.stats,
+          pipeline: "Python GNN + MIDEA", graph: response.graph, stats: response.stats, scores: response.scores,
           baseline: response.baseline, selected: { fitness: candidate.fitness, assigned: candidate.assigned, distanceKm: candidate.distanceKm },
           candidatesChecked: rejected.length + 1, rejectedCandidates: rejected,
         }
@@ -276,8 +277,10 @@ export function buildPlan(date, allOrders, { drivers, vehicles }, travel = demoT
     result = assign(sortOrders(strategy === "graph" ? gnnScores() : new Map()))
   }
 
+  const depot = travel.coordinates?.(travel.depot)
   return {
     date,
+    ...(depot ? { depot } : {}),
     method: planMethod,
     travelSource: travel.source,
     orderCount: orders.length + routes.reduce((sum, route) => sum + route.completed.length, 0),

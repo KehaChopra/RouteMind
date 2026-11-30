@@ -42,6 +42,12 @@ test("the GNN + MIDEA pipeline returns feasible plans that are never worse than 
     assert.equal(plan.optimization.pipeline, "Python GNN + MIDEA")
     assert.equal(plan.optimization.graph.nodes, orders.length + 1)
     assert.ok(plan.optimization.stats.generations > 0)
+    // History starts at the GNN-guided plan and never gets worse; every order has a GNN score.
+    const history = plan.optimization.stats.history
+    assert.deepEqual(history[0], [plan.optimization.baseline.assigned, plan.optimization.baseline.distanceKm])
+    assert.equal(history.length, plan.optimization.stats.generations + 2)
+    assert.deepEqual(history.at(-1), [plan.optimization.selected.assigned, plan.optimization.selected.distanceKm])
+    assert.equal(Object.keys(plan.optimization.scores).length, orders.length)
     // The Python decoder and the Node planner agree on the selected plan's distance.
     const distance = plan.routes.reduce((sum, route) => sum + route.distanceKm, 0)
     assert.ok(Math.abs(distance - plan.optimization.selected.distanceKm) < 1e-6, `seed ${seed}`)

@@ -227,6 +227,7 @@ export function prepareDelivery(db, { orders, fleet, plans }, roadProvider, depo
         const revised = reviseRoute(updatedRoute, driver, pending.slice(1), orderRecords, readyAt, travel)
         revision = {
           date: plan.date,
+          ...(plan.depot ? { depot: plan.depot } : {}),
           method: plan.method,
           travelSource: plan.travelSource,
           orderCount: plan.orderCount,

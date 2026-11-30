@@ -172,6 +172,7 @@ def optimise(problem, scores, seed=7, max_evaluations=1500, time_budget_ms=4000)
         "generations": 0,
         "evaluations": 1,
         "clusters": 0,
+        "history": [[baseline_result["assigned"], baseline_result["distanceKm"]]],
     }
     if count < 2:
         stats["runtimeMs"] = round((time.perf_counter() - started) * 1000, 1)
@@ -195,7 +196,9 @@ def optimise(problem, scores, seed=7, max_evaluations=1500, time_budget_ms=4000)
         return sorted(vectors, key=lambda keys: (evaluate(keys_to_sequence(keys))["fitness"], keys_to_sequence(keys)))
 
     population = ranked(population)
-    best_fitness = evaluate(keys_to_sequence(population[0]))["fitness"]
+    best = evaluate(keys_to_sequence(population[0]))
+    best_fitness = best["fitness"]
+    stats["history"].append([best["assigned"], best["distanceKm"]])
     stagnant = 0
     while len(cache) < max_evaluations and (time.perf_counter() - started) * 1000 < time_budget_ms and stagnant < 15:
         stats["generations"] += 1
@@ -213,7 +216,9 @@ def optimise(problem, scores, seed=7, max_evaluations=1500, time_budget_ms=4000)
                     break
             offspring.append([rng.gauss(mean, spread) for mean, spread in zip(means, spreads)])
         population = ranked(selection + offspring)
-        current = evaluate(keys_to_sequence(population[0]))["fitness"]
+        leader = evaluate(keys_to_sequence(population[0]))
+        stats["history"].append([leader["assigned"], leader["distanceKm"]])
+        current = leader["fitness"]
         if current < best_fitness - 1e-9:
             best_fitness = current
             stagnant = 0
